@@ -1,0 +1,52 @@
+import AppKit
+import Observation
+
+enum OverlayLayer: String, CaseIterable, Identifiable {
+    case behind, front
+
+    var id: Self { self }
+    var title: String { self == .behind ? "Behind Windows" : "In Front" }
+
+    var windowLevel: NSWindow.Level {
+        switch self {
+        case .behind: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
+        case .front: .floating
+        }
+    }
+}
+
+@MainActor @Observable
+final class WeatherSettings {
+    static let shared = WeatherSettings()
+
+    var mode: WeatherMode { didSet { save(mode.rawValue, "mode") } }
+    var layer: OverlayLayer { didSet { save(layer.rawValue, "layer") } }
+    /// 0.1…1, scales particle count.
+    var intensity: Double { didSet { save(intensity, "intensity") } }
+    /// -1 (left) … 1 (right).
+    var wind: Double { didSet { save(wind, "wind") } }
+    var maxPerformance: Bool { didSet { save(maxPerformance, "maxPerformance") } }
+    /// User pause (hotkey / popover). Not persisted — the app always starts running.
+    var isPaused = false
+
+    private init() {
+        let d = UserDefaults.standard
+        mode = WeatherMode(rawValue: d.string(forKey: "mode") ?? "") ?? .snow
+        layer = OverlayLayer(rawValue: d.string(forKey: "layer") ?? "") ?? .behind
+        intensity = d.object(forKey: "intensity") as? Double ?? 0.5
+        wind = d.object(forKey: "wind") as? Double ?? 0.15
+        maxPerformance = d.bool(forKey: "maxPerformance")
+    }
+
+    private func save(_ value: Any, _ key: String) {
+        UserDefaults.standard.set(value, forKey: key)
+    }
+}
+
+/// Runs `body` now and again every time an observable property it read changes.
+@MainActor
+func track(_ body: @escaping @MainActor () -> Void) {
+    withObservationTracking(body) {
+        Task { @MainActor in track(body) }
+    }
+}
