@@ -1,3 +1,4 @@
+import AppKit
 import simd
 
 /// Where a toy rests: a surface plus its x offset from that surface's left end, so it rides along with windows.
@@ -61,8 +62,8 @@ enum ToySprites {
     static let pulleyHeight: Float = 36
 
     /// Mini snowplow; a negative stretch mirrors it so it always faces the way it drives.
-    static func plow(x: Float, ground: Float, direction: Float) -> Instance {
-        Instance(a: [x, ground + plowHalf.y, plowHalf.y, 0], b: [plowHalf.x / plowHalf.y * direction, 1, 0, Instance.plow])
+    static func plow(x: Float, ground: Float, direction: Float, alpha: Float = 1) -> Instance {
+        Instance(a: [x, ground + plowHalf.y, plowHalf.y, 0], b: [plowHalf.x / plowHalf.y * direction, alpha, 0, Instance.plow])
     }
 
     /// One straight piece of cable between two points.
@@ -71,4 +72,49 @@ enum ToySprites {
         return Instance(a: [(a.x + b.x) / 2, (a.y + b.y) / 2, thickness, atan2(d.y, d.x)],
                         b: [length(d) / 2 / thickness + 0.5, alpha, 0, Instance.cable])
     }
+}
+
+/// A user-drawn cloud that snows (or rains) from its underside at its own intensity.
+struct Cloud {
+    let id: Int
+    var center: SIMD2<Float>
+    var half: SIMD2<Float>
+    var intensity: Float          // 0.05…1
+    var pending: Float = 0        // fractional particles carried to the next frame
+
+    func contains(_ p: SIMD2<Float>) -> Bool {
+        let d = abs(p - center)
+        return d.x < half.x && d.y < half.y
+    }
+
+    var rect: CGRect {
+        CGRect(x: CGFloat(center.x - half.x), y: CGFloat(center.y - half.y), width: CGFloat(half.x * 2), height: CGFloat(half.y * 2))
+    }
+
+    /// The shader reads the puff layout seed from the integer part of `phase` and the intensity from its fraction.
+    func instance(alpha: Float = 0.97) -> Instance {
+        Instance(a: [center.x, center.y, half.y, 0],
+                 b: [half.x / half.y, alpha, Float(id % 97) + min(max(intensity, 0), 0.99), Instance.cloud])
+    }
+}
+
+@MainActor
+extension NSCursor {
+    /// Little white cloud with a dark outline, shown while drawing a new cloud.
+    static let cloud: NSCursor = {
+        let size = NSSize(width: 34, height: 28)
+        let image = NSImage(size: size, flipped: false) { _ in
+            let config = NSImage.SymbolConfiguration(pointSize: 22, weight: .medium)
+            guard let fill = NSImage(systemSymbolName: "cloud.fill", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(config.applying(.init(paletteColors: [.white]))),
+                  let line = NSImage(systemSymbolName: "cloud", accessibilityDescription: nil)?
+                    .withSymbolConfiguration(config.applying(.init(paletteColors: [.darkGray]))) else { return false }
+            let r = CGRect(x: (size.width - fill.size.width) / 2, y: (size.height - fill.size.height) / 2,
+                           width: fill.size.width, height: fill.size.height)
+            fill.draw(in: r)
+            line.draw(in: r)
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: size.width / 2, y: size.height / 2))
+    }()
 }

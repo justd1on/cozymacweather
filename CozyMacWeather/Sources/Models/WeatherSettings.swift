@@ -21,7 +21,7 @@ final class WeatherSettings {
 
     var mode: WeatherMode { didSet { save(mode.rawValue, "mode") } }
     var layer: OverlayLayer { didSet { save(layer.rawValue, "layer") } }
-    /// 0.1…1, scales particle count.
+    /// 0…1, scales particle count (0 = only user-drawn clouds snow).
     var intensity: Double { didSet { save(intensity, "intensity") } }
     /// -1 (left) … 1 (right).
     var wind: Double { didSet { save(wind, "wind") } }
@@ -36,6 +36,8 @@ final class WeatherSettings {
     var isPaused = false
     /// Displays asleep, screen locked or the user session switched away: nothing should render.
     var isSystemPaused = false
+    /// The pointer is a cloud and the next drag draws a new snow cloud.
+    var isDrawingCloud = false
     /// Low Power Mode: 20 FPS and half the particles.
     var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 

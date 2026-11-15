@@ -41,7 +41,7 @@ struct MenuBarView: View {
 
             toys
 
-            LabeledSlider(title: "Intensity", systemImage: "dial.medium", value: $settings.intensity, range: 0.1...1)
+            LabeledSlider(title: "Intensity", systemImage: "dial.medium", value: $settings.intensity, range: 0...1)
             LabeledSlider(title: "Wind", systemImage: "wind", value: $settings.wind, range: -1...1)
 
             VStack(spacing: 6) {
@@ -107,10 +107,11 @@ struct MenuBarView: View {
                 toyButton("Tree", "tree.fill", .tree)
                 toyButton("Cable Car", "cablecar.fill", .cableCar)
                 toyButton("Snowplow", "truck.pickup.side.fill", .snowplow)
+                toyButton("Cloud", "cloud.snow.fill") { DesktopToysEngine.beginDrawingCloud() }
             }
             .disabled(!license.isPro)
             Text(license.isPro
-                 ? "Drag along the bottom drift to roll a snowball, stack three for a snowman, throw one to knock it down. A snowplow clears deep drifts."
+                 ? "Cloud: drag out a snow cloud, scroll over it to change the snowfall, click it for options. Drag along the bottom drift to roll a snowball, stack three for a snowman."
                  : "Pro: snowballs & snowmen, a snowplow, Christmas trees and the notch cable car.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
@@ -119,7 +120,11 @@ struct MenuBarView: View {
     }
 
     private func toyButton(_ title: String, _ systemImage: String, _ request: ToyRequest) -> some View {
-        Button { DesktopToysEngine.request(request) } label: {
+        toyButton(title, systemImage) { DesktopToysEngine.request(request) }
+    }
+
+    private func toyButton(_ title: String, _ systemImage: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
             VStack(spacing: 3) {
                 Image(systemName: systemImage).font(.system(size: 15))
                 Text(title).font(.system(size: 10, weight: .medium))

@@ -52,18 +52,22 @@ struct Instance {
     static let tree: Float = 13
     static let cabin: Float = 14
     static let cable: Float = 15
+    static let cloud: Float = 16
 }
 
 /// CPU simulation for one display, in that display's local points (origin bottom-left, y up).
 @MainActor
 final class ParticleSystem {
     static let maxDebris = 3000
+    static let maxExtras = 5000
 
     var bounds: SIMD2<Float>
     let bins = AccumulationBins()
     private(set) var mode: WeatherMode = .snow
     private(set) var particles: [Particle] = []
     private(set) var debris: [Particle] = []
+    /// Weather emitted by user-drawn clouds: moves like normal weather but is never respawned.
+    private(set) var extras: [Particle] = []
     private var time: Float = 0
     private var lastCursor: SIMD2<Float>?
 
@@ -96,6 +100,15 @@ final class ParticleSystem {
             if landed || isGone(p) { particles[i] = spawn(wind: wind, atTop: true) }
         }
 
+        for i in extras.indices {
+            let old = extras[i].pos
+            step(&extras[i], dt: dt, wind: wind, cursor: cursor, cursorVelocity: cursorVelocity)
+            if accumulate && bins.land(from: old, to: extras[i].pos, kind: extras[i].kind, size: extras[i].size) {
+                extras[i].age = -1
+            }
+        }
+        extras.removeAll { $0.age < 0 || isGone($0) }
+
         for i in debris.indices {
             var p = debris[i]
             p.vel.y -= 600 * dt
@@ -115,6 +128,19 @@ final class ParticleSystem {
 
         debris += bins.released.prefix(max(Self.maxDebris - debris.count, 0))
         bins.released.removeAll(keepingCapacity: true)
+    }
+
+    func emit(_ particle: Particle) {
+        if extras.count < Self.maxExtras { extras.append(particle) }
+    }
+
+    /// A fresh snowflake or raindrop at `pos`, as the weather itself would spawn it.
+    static func precipitation(_ kind: WeatherMode, at pos: SIMD2<Float>) -> Particle {
+        let depth = Float.random(in: 0...1)
+        return kind == .rain
+            ? Particle(pos: pos, vel: [0, -(900 + 700 * depth)], size: 0.8 + 0.6 * depth, depth: depth, kind: .rain)
+            : Particle(pos: pos, vel: [0, -(22 + 58 * depth)], size: 1.4 + 3.4 * depth * depth,
+                       spin: .random(in: -1...1), depth: depth, kind: .snow)
     }
 
     private func isGone(_ p: Particle) -> Bool {
@@ -235,6 +261,7 @@ final class ParticleSystem {
     func write(into out: UnsafeMutablePointer<Instance>, at start: Int, capacity: Int) -> Int {
         var n = start
         for p in particles where n < capacity && p.age >= 0 { out[n] = p.instance; n += 1 }
+        for p in extras where n < capacity { out[n] = p.instance; n += 1 }
         for p in debris where n < capacity { out[n] = p.instance; n += 1 }
         return n
     }

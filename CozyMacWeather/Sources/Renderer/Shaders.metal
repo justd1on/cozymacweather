@@ -10,7 +10,7 @@ struct Uniforms { float2 viewSize; float time; uint mode; };
 // Instance kinds: 0…7 = WeatherMode.shaderID, then accumulation layers and toys.
 constant uint kRain = 1, kBlossom = 2, kLeaves = 3, kFireflies = 4, kMeteors = 5, kFog = 6, kDandelions = 7,
               kSnowDrift = 8, kWaterFilm = 9, kSnowball = 10, kSnowman = 11, kPlow = 12, kTree = 13,
-              kCabin = 14, kCable = 15;
+              kCabin = 14, kCable = 15, kCloud = 16;
 
 struct VOut {
     float4 position [[position]];
@@ -91,6 +91,12 @@ static float sdTriangle(float2 p, float2 p0, float2 p1, float2 p2) {
                        float2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
                    float2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
     return -sqrt(d.x) * sign(d.y);
+}
+
+/// Polynomial smooth minimum: merges two distance fields with a rounded seam of width k.
+static float smin(float a, float b, float k) {
+    float h = clamp(0.5 + 0.5 * (b - a) / k, 0.0, 1.0);
+    return mix(b, a, h) - k * h * (1.0 - h);
 }
 
 static float sdStar5(float2 p, float r, float rf) {
@@ -356,6 +362,29 @@ static float4 cableSprite(VOut in) {
     return float4(float3(0.42, 0.44, 0.48) * a, a);
 }
 
+/// User-drawn cloud: a flat-bottomed body plus five gently bobbing puffs. Darker = heavier snowfall.
+/// phase = puff seed (integer part) + intensity (fraction).
+static float4 cloudSprite(VOut in, float t) {
+    float2 p = spritePoint(in), e = in.extent;
+    float aa = spriteAA(p);
+    float seed = floor(in.phase), intensity = fract(in.phase);
+    float d = sdRoundBox(p - float2(0, -e.y * 0.35), float2(e.x * 0.92, e.y * 0.42), e.y * 0.4);
+    for (int i = 0; i < 5; i++) {
+        float u = (i + 0.5) / 5.0 * 2.0 - 1.0;
+        float r = e.y * (0.36 + 0.2 * (1.0 - u * u) + 0.05 * sin(seed * 3.1 + i * 1.9));
+        float2 c = float2(u * e.x * 0.66, -e.y * 0.08 + 0.26 * e.y * (1.0 - u * u) + sin(t * 0.7 + i * 1.3 + seed) * e.y * 0.025);
+        d = smin(d, length(p - c) - r, e.y * 0.18);
+    }
+    float3 top = mix(float3(1.0), float3(0.80, 0.82, 0.87), intensity);
+    float3 bottom = mix(float3(0.82, 0.85, 0.91), float3(0.50, 0.53, 0.60), intensity);
+    float3 col = mix(bottom, top, smoothstep(-e.y * 0.8, e.y * 0.5, p.y));
+    col += 0.05 * smoothstep(0.0, e.y * 0.3, -d); // soft inner glow
+    float4 o = float4(0.0);
+    over(o, bottom * 0.8, fillAA(d, aa));        // rim keeps it readable on white windows
+    over(o, col, fillAA(d + 1.2, aa));
+    return o * in.alpha;
+}
+
 fragment float4 particleFragment(VOut in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
     float t = u.time;
     switch (in.kind) {
@@ -374,6 +403,7 @@ fragment float4 particleFragment(VOut in [[stage_in]], constant Uniforms &u [[bu
         case kTree: return treeSprite(in, t);
         case kCabin: return cabinSprite(in);
         case kCable: return cableSprite(in);
+        case kCloud: return cloudSprite(in, t);
         default: return snow(in);
     }
 }

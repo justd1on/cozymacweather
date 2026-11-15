@@ -93,7 +93,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             notchX = (left.width + frame.width - right.width) / 2
         }
         let menuBar = frame.maxY - screen.visibleFrame.maxY
-        toys = DesktopToysEngine(bins: particles.bins, bounds: bounds,
+        toys = DesktopToysEngine(particles: particles, bounds: bounds,
                                  anchor: [Float(notchX), Float(frame.height - menuBar)],
                                  isPrimary: screen == NSScreen.screens.first)
 
@@ -124,10 +124,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         let mouse = NSEvent.mouseLocation
         let cursor = SIMD2(Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY))
 
-        particles.update(dt: dt, mode: mode, target: min(max(target, 1), Self.maxParticles),
+        particles.update(dt: dt, mode: mode, target: min(max(target, 0), Self.maxParticles),
                          wind: Float(settings.wind), cursor: cursor, plow: !toys.isInteracting,
                          screen: screenFrame, accumulate: settings.accumulation, melting: settings.melting)
-        toys.update(dt: dt, now: now)
+        toys.update(dt: dt, now: now, cursor: cursor)
 
         let wantsMouse = toys.wantsMouse(at: cursor)
         if wantsMouse != capturesMouse {

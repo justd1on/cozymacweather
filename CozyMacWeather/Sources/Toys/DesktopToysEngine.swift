@@ -3,17 +3,27 @@ import simd
 
 enum ToyRequest { case tree, cableCar, snowplow }
 
-/// Interactive toys for one display: snowballs & snowmen, the mini snowplow, Christmas trees and the notch cable car.
-/// Toys rest on the same surfaces snow settles on, so they ride along with windows and fall when the support goes away.
+/// Interactive toys for one display: snowballs & snowmen, the mini snowplow, Christmas trees, the notch cable car and
+/// user-drawn snow clouds. Toys rest on the same surfaces snow settles on, so they ride along with windows and fall when
+/// the support goes away.
 @MainActor
 final class DesktopToysEngine {
-    static let maxSnowballs = 8, maxSnowmen = 3, maxTrees = 3
+    static let maxSnowballs = 8, maxSnowmen = 3, maxTrees = 3, maxClouds = 6
 
-    /// Popover buttons enqueue here; the display showing the frontmost window picks the request up.
+    /// Dashboard buttons enqueue here; the display under the mouse pointer picks the request up.
     private static var requests: [(request: ToyRequest, time: CFTimeInterval)] = []
     static func request(_ request: ToyRequest) { requests.append((request, CACurrentMediaTime())) }
 
-    private struct Plow { var x: Float; let direction: Float }
+    /// Starts cloud drawing mode on every display: the pointer becomes a cloud and dragging draws one.
+    static func beginDrawingCloud() { WeatherSettings.shared.isDrawingCloud = true }
+
+    private struct Plow {
+        var x: Float
+        let direction: Float
+        let surface: SurfaceID
+        let from: Float, to: Float   // the stretch it drives along
+        let margin: Float            // how far beyond the ends it appears / disappears
+    }
 
     private struct CableCar {
         let target: SurfaceID
@@ -25,25 +35,45 @@ final class DesktopToysEngine {
         var landed = false
     }
 
-    private let bins: AccumulationBins
+    private enum Grab {
+        case toy(id: Int, offset: SIMD2<Float>)
+        case rolling(id: Int)
+        case cloud(id: Int, offset: SIMD2<Float>, start: SIMD2<Float>)
+        case drawing(start: SIMD2<Float>)
+    }
+
+    private let particles: ParticleSystem
+    private var bins: AccumulationBins { particles.bins }
     private let bounds: SIMD2<Float>
-    private let anchor: SIMD2<Float>   // cable car start: under the notch, or the top centre
+    private let anchor: SIMD2<Float>   // cable car start (under the notch); its y is the bottom of the menu bar
     private let isPrimary: Bool
 
     private(set) var toys: [Toy] = []
+    private(set) var clouds: [Cloud] = []
     private var nextID = 1
     private var plow: Plow?
     private var plowCooldown: Float = 8
     private var cable: CableCar?
+    private var cursor: SIMD2<Float> = .zero
 
-    private var grab: (id: Int, offset: SIMD2<Float>, rolling: Bool)?
+    private var grab: Grab?
     private var dragVelocity: SIMD2<Float> = .zero
     private var lastDrag: (pos: SIMD2<Float>, time: TimeInterval)?
 
-    var isInteracting: Bool { grab != nil }
+    /// Called with a cloud's id and frame when it is clicked (not dragged), to show its controls.
+    var onCloudClicked: ((Int, CGRect) -> Void)?
 
-    init(bins: AccumulationBins, bounds: SIMD2<Float>, anchor: SIMD2<Float>, isPrimary: Bool) {
-        self.bins = bins
+    var isInteracting: Bool { grab != nil || isDrawing }
+    private var isDrawing: Bool { WeatherSettings.shared.isDrawingCloud }
+    private var grabbedToyID: Int? {
+        switch grab {
+        case .toy(let id, _), .rolling(let id): id
+        default: nil
+        }
+    }
+
+    init(particles: ParticleSystem, bounds: SIMD2<Float>, anchor: SIMD2<Float>, isPrimary: Bool) {
+        self.particles = particles
         self.bounds = bounds
         self.anchor = anchor
         self.isPrimary = isPrimary
@@ -54,13 +84,19 @@ final class DesktopToysEngine {
     /// The overlay only takes mouse events while this is true, so everything else stays click-through.
     func wantsMouse(at p: SIMD2<Float>) -> Bool {
         guard LicenseManager.shared.isPro else { return false }
-        return grab != nil || toys.contains { $0.contains(p) } || rollableSurface(at: p) != nil
+        return isDrawing || grab != nil || clouds.contains { $0.contains(p) } || toys.contains { $0.contains(p) }
+            || rollableSurface(at: p) != nil
     }
 
     func mouseDown(at p: SIMD2<Float>, time: TimeInterval) {
         lastDrag = (p, time)
         dragVelocity = .zero
-        if let i = toys.lastIndex(where: { $0.contains(p) }) {
+        cursor = p
+        if isDrawing {
+            grab = .drawing(start: p)
+        } else if let cloud = clouds.last(where: { $0.contains(p) }) {
+            grab = .cloud(id: cloud.id, offset: cloud.center - p, start: p)
+        } else if let i = toys.lastIndex(where: { $0.contains(p) }) {
             let id = toys[i].id
             toys[i].support = nil
             toys[i].restsOn = nil
@@ -68,34 +104,59 @@ final class DesktopToysEngine {
             toys[i].spin = 0
             if toys[i].kind != .snowball { toys[i].rot = 0 }
             for j in toys.indices where toys[j].restsOn == id { toys[j].restsOn = nil } // whatever sat on it falls
-            grab = (id, toys[i].pos - p, false)
+            grab = .toy(id: id, offset: toys[i].pos - p)
         } else if let (id, y) = rollableSurface(at: p), let surface = bins.surfaces[id] {
-            // Pressing into the bottom drift starts a new snowball that grows as it is rolled.
+            // Pressing into a drift starts a new snowball that grows as it is rolled.
             let ball = Toy(id: newID(), kind: .snowball, radius: 5, pos: [p.x, y],
                            support: Support(id: id, dx: p.x - surface.origin.x))
             addSnowball(ball)
-            grab = (ball.id, .zero, true)
+            grab = .rolling(id: ball.id)
         }
     }
 
     func mouseDragged(to p: SIMD2<Float>, time: TimeInterval) {
-        guard let g = grab, let i = toys.firstIndex(where: { $0.id == g.id }) else { return }
         if let last = lastDrag, time > last.time {
             dragVelocity = dragVelocity * 0.5 + (p - last.pos) / Float(time - last.time) * 0.5
         }
         lastDrag = (p, time)
-        if g.rolling { roll(&toys[i], to: p.x) } else { toys[i].pos = p + g.offset }
+        cursor = p
+        switch grab {
+        case .toy(let id, let offset):
+            if let i = toys.firstIndex(where: { $0.id == id }) { toys[i].pos = p + offset }
+        case .rolling(let id):
+            if let i = toys.firstIndex(where: { $0.id == id }) { roll(&toys[i], to: p.x) }
+        case .cloud(let id, let offset, _):
+            if let i = clouds.firstIndex(where: { $0.id == id }) { clouds[i].center = clamped(p + offset, half: clouds[i].half) }
+        case .drawing, nil:
+            break
+        }
     }
 
     func mouseUp(at p: SIMD2<Float>, time: TimeInterval) {
         defer { grab = nil; lastDrag = nil }
-        guard let g = grab, !g.rolling, let i = toys.firstIndex(where: { $0.id == g.id }) else { return }
-        // Fling with the recent drag velocity, unless the cursor had already come to rest.
-        var v = (lastDrag.map { time - $0.time < 0.08 } ?? false) ? dragVelocity : .zero
-        if toys[i].kind != .snowball { v *= 0.35 }
-        if length(v) > 2500 { v = normalize(v) * 2500 }
-        toys[i].vel = v
-        if toys[i].kind == .tree { toys[i].spin = -v.x * 0.002 }
+        switch grab {
+        case .drawing(let start):
+            addCloud(from: start, to: p)
+            WeatherSettings.shared.isDrawingCloud = false
+        case .cloud(let id, _, let start):
+            if length(p - start) < 4, let cloud = clouds.first(where: { $0.id == id }) { onCloudClicked?(id, cloud.rect) }
+        case .toy(let id, _):
+            guard let i = toys.firstIndex(where: { $0.id == id }) else { return }
+            // Fling with the recent drag velocity, unless the cursor had already come to rest.
+            var v = (lastDrag.map { time - $0.time < 0.08 } ?? false) ? dragVelocity : .zero
+            if toys[i].kind != .snowball { v *= 0.35 }
+            if length(v) > 2500 { v = normalize(v) * 2500 }
+            toys[i].vel = v
+            if toys[i].kind == .tree { toys[i].spin = -v.x * 0.002 }
+        case .rolling, nil:
+            break
+        }
+    }
+
+    /// Scrolling over a cloud changes how hard it snows.
+    func scroll(at p: SIMD2<Float>, by amount: Float) {
+        guard let i = clouds.lastIndex(where: { $0.contains(p) }) else { return }
+        clouds[i].intensity = min(max(clouds[i].intensity + amount, 0.05), 1)
     }
 
     private func rollableSurface(at p: SIMD2<Float>) -> (SurfaceID, Float)? {
@@ -125,22 +186,24 @@ final class DesktopToysEngine {
 
     // MARK: Simulation
 
-    func update(dt: Float, now: CFTimeInterval) {
+    func update(dt: Float, now: CFTimeInterval, cursor: SIMD2<Float>) {
         guard LicenseManager.shared.isPro else { // toys are a Pro feature
-            if !toys.isEmpty || plow != nil || cable != nil || grab != nil {
-                (toys, plow, cable, grab) = ([], nil, nil, nil)
+            if !toys.isEmpty || !clouds.isEmpty || plow != nil || cable != nil || grab != nil {
+                (toys, clouds, plow, cable, grab) = ([], [], nil, nil, nil)
             }
             Self.requests.removeAll()
             return
         }
+        if grab == nil { self.cursor = cursor }
         handleRequests(now: now)
         for i in toys.indices {
-            if let g = grab, g.id == toys[i].id, !g.rolling { continue }
+            if case .toy(let id, _) = grab, id == toys[i].id { continue }
             step(i, dt: dt)
         }
         buildSnowmen()
         snowballHits()
         toys.removeAll { $0.pos.y < -200 || $0.pos.x < -300 || $0.pos.x > bounds.x + 300 }
+        updateClouds(dt: dt)
         updatePlow(dt: dt)
         updateCable(dt: dt)
     }
@@ -219,7 +282,7 @@ final class DesktopToysEngine {
 
     /// A fast thrown snowball knocks a snowman apart.
     private func snowballHits() {
-        for ball in toys where ball.kind == .snowball && ball.isFree && length(ball.vel) > 350 && ball.id != grab?.id {
+        for ball in toys where ball.kind == .snowball && ball.isFree && length(ball.vel) > 350 && ball.id != grabbedToyID {
             guard let man = toys.first(where: { $0.kind == .snowman && $0.contains(ball.center) }) else { continue }
             burst(man, count: 70, push: ball.vel * 0.3)
             burst(ball, count: 12, push: ball.vel * 0.2)
@@ -239,7 +302,7 @@ final class DesktopToysEngine {
 
     private func addSnowball(_ ball: Toy) {
         let balls = toys.filter { $0.kind == .snowball }
-        if balls.count >= Self.maxSnowballs, let oldest = balls.first(where: { $0.id != grab?.id }) {
+        if balls.count >= Self.maxSnowballs, let oldest = balls.first(where: { $0.id != grabbedToyID }) {
             burst(oldest, count: 10, push: .zero)
             toys.removeAll { $0.id == oldest.id }
         }
@@ -251,36 +314,95 @@ final class DesktopToysEngine {
         return nextID
     }
 
+    // MARK: Clouds
+
+    private func addCloud(from a: SIMD2<Float>, to b: SIMD2<Float>) {
+        var size = abs(b - a), center = (a + b) / 2
+        if size.x < 40 { // a click instead of a drag: a medium cloud right there
+            size = [240, 100]
+            center = b
+        }
+        size.x = max(size.x, 90)
+        size.y = min(max(size.y, 44), size.x / 1.6) // puffs need a wide-ish shape
+        if clouds.count >= Self.maxClouds { clouds.removeFirst() }
+        clouds.append(Cloud(id: newID(), center: clamped(center, half: size / 2), half: size / 2, intensity: 0.5))
+    }
+
+    /// Keeps a cloud on screen and below the menu bar.
+    private func clamped(_ center: SIMD2<Float>, half: SIMD2<Float>) -> SIMD2<Float> {
+        [min(max(center.x, half.x), bounds.x - half.x), min(max(center.y, half.y), anchor.y - half.y)]
+    }
+
+    func cloudIntensity(_ id: Int) -> Float? { clouds.first { $0.id == id }?.intensity }
+
+    func setCloudIntensity(_ id: Int, _ intensity: Float) {
+        if let i = clouds.firstIndex(where: { $0.id == id }) { clouds[i].intensity = min(max(intensity, 0.05), 1) }
+    }
+
+    func removeCloud(_ id: Int) { clouds.removeAll { $0.id == id } }
+
+    /// Each cloud sheds flakes (or drops, in Rain mode) from its underside, proportional to its width and intensity.
+    private func updateClouds(dt: Float) {
+        let kind: WeatherMode = WeatherSettings.shared.effectiveMode == .rain ? .rain : .snow
+        for i in clouds.indices {
+            clouds[i].pending += clouds[i].intensity * clouds[i].half.x * 2 * (kind == .rain ? 0.6 : 0.35) * dt
+            while clouds[i].pending >= 1 {
+                clouds[i].pending -= 1
+                let c = clouds[i]
+                particles.emit(ParticleSystem.precipitation(kind, at: [c.center.x + .random(in: -0.8...0.8) * c.half.x,
+                                                                       c.center.y - c.half.y * 0.55]))
+            }
+        }
+    }
+
     // MARK: Snowplow
 
-    /// Drives along the bottom edge whenever the floor drift gets deep, clearing it and spraying snow ahead.
+    private func meanSnow(_ id: SurfaceID) -> Float {
+        guard let s = bins.surfaces[id], s.present else { return 0 }
+        let open = s.snow.indices.filter { s.visible[$0] }
+        return open.reduce(0) { $0 + s.snow[$1] } / Float(max(open.count, 1))
+    }
+
+    /// The plow drives along the top of the Dock when it's visible, otherwise along the bottom of the screen.
+    private func startPlow(on id: SurfaceID) {
+        guard plow == nil, let s = bins.surfaces[id], s.present else { return }
+        let direction: Float = Bool.random() ? 1 : -1
+        let (from, to, margin): (Float, Float, Float) =
+            id == .floor ? (0, bounds.x, 60) : (s.origin.x, s.origin.x + s.width, 36)
+        plow = Plow(x: direction > 0 ? from - margin : to + margin, direction: direction, surface: id,
+                    from: from, to: to, margin: margin)
+    }
+
     private func updatePlow(dt: Float) {
-        guard let floor = bins.surfaces[.floor] else { return }
         guard var p = plow else {
             plowCooldown -= dt
             guard plowCooldown <= 0 else { return }
-            let visible = floor.snow.indices.filter { floor.visible[$0] }
-            let mean = visible.reduce(0) { $0 + floor.snow[$1] } / Float(max(visible.count, 1))
-            if mean > 16 {
-                startPlow()
+            if meanSnow(.dock) > 9 {
+                startPlow(on: .dock)
+            } else if meanSnow(.floor) > 16 {
+                startPlow(on: .floor)
             } else {
                 plowCooldown = 1 // re-check once a second
             }
+            return
+        }
+        guard let surface = bins.surfaces[p.surface], surface.present else {
+            plow = nil
             return
         }
 
         p.x += p.direction * 110 * dt
         let blade = p.x + p.direction * 34
         for dx in stride(from: Float(-6), through: 6, by: Surface.binWidth) {
-            let taken = bins.take(from: .floor, at: blade + dx, fraction: 1)
+            let taken = bins.take(from: p.surface, at: blade + dx, fraction: 1)
             guard taken > 0.4 else { continue }
             for _ in 0..<min(Int(taken / 3) + 1, 3) {
-                bins.released.append(.debris(.snow, at: [blade + p.direction * 4, floor.origin.y + .random(in: 0...max(taken, 2))],
+                bins.released.append(.debris(.snow, at: [blade + p.direction * 4, surface.origin.y + .random(in: 0...max(taken, 2))],
                                              velocity: [p.direction * .random(in: 60...180), .random(in: 80...240)],
                                              size: .random(in: 1.4...2.6)))
             }
         }
-        if p.x < -80 || p.x > bounds.x + 80 {
+        if p.x < p.from - p.margin - 1 || p.x > p.to + p.margin + 1 {
             plow = nil
             plowCooldown = 25
         } else {
@@ -288,44 +410,43 @@ final class DesktopToysEngine {
         }
     }
 
-    private func startPlow() {
-        guard plow == nil else { return }
-        let direction: Float = Bool.random() ? 1 : -1
-        plow = Plow(x: direction > 0 ? -60 : bounds.x + 60, direction: direction)
-    }
-
     // MARK: Requests: Christmas tree, cable car & snowplow
 
     private func handleRequests(now: CFTimeInterval) {
         guard let (request, time) = Self.requests.first else { return }
-        let windows = WindowTracker.shared.windows
-        let target: SurfaceID
-        if let front = windows.first, bins.surfaces[.window(front.id)]?.present == true {
-            target = .window(front.id)
-        } else if isPrimary, now - time > 0.3 {
-            // Nobody owns the frontmost window: use this display's frontmost window, or the screen bottom.
-            target = windows.lazy.map { SurfaceID.window($0.id) }.first { self.bins.surfaces[$0]?.present == true } ?? .floor
-        } else {
-            return
-        }
+        let pointerHere = cursor.x >= 0 && cursor.x < bounds.x && cursor.y >= 0 && cursor.y < bounds.y
+        guard pointerHere || (isPrimary && now - time > 0.3) else { return }
         Self.requests.removeFirst()
-        guard let surface = bins.surfaces[target] else { return }
 
         switch request {
         case .snowplow:
-            startPlow()
+            startPlow(on: bins.surfaces[.dock]?.present == true ? .dock : .floor)
         case .tree:
+            guard let spot = placementSpot(height: 56), let surface = bins.surfaces[spot.id] else { return }
             let trees = toys.filter { $0.kind == .tree }
             if trees.count >= Self.maxTrees, let oldest = trees.first { toys.removeAll { $0.id == oldest.id } }
-            let dx = surface.width * .random(in: 0.25...0.75)
-            toys.append(Toy(id: newID(), kind: .tree, pos: [surface.origin.x + dx, surface.origin.y],
-                            support: Support(id: target, dx: dx)))
+            toys.append(Toy(id: newID(), kind: .tree, pos: [surface.origin.x + spot.dx, surface.origin.y], support: spot))
         case .cableCar:
+            guard let spot = placementSpot(height: ToySprites.cabinHeight + 30), let surface = bins.surfaces[spot.id] else { return }
             toys.removeAll { $0.kind == .cabin }
-            let dx = min(max(anchor.x - surface.origin.x, 24), max(surface.width - 24, 24))
-            let end = SIMD2(surface.origin.x + dx, surface.origin.y)
-            cable = CableCar(target: target, dx: dx, duration: max(3, length(end - anchor) / 110), end: end)
+            let end = SIMD2(surface.origin.x + spot.dx, surface.origin.y)
+            cable = CableCar(target: spot.id, dx: spot.dx, duration: max(3, length(end - anchor) / 110), end: end)
         }
+    }
+
+    /// A visible spot with room for a sprite of `height` below the menu bar: the frontmost window top that has it,
+    /// else the top of the Dock, else the bottom of the screen. (A maximised window's top edge sits right under the
+    /// menu bar, where anything placed would be hidden.)
+    private func placementSpot(height: Float) -> Support? {
+        let candidates = WindowTracker.shared.windows.map { SurfaceID.window($0.id) } + [.dock, .floor]
+        for id in candidates {
+            guard let s = bins.surfaces[id], s.present, s.origin.y + height + 8 <= anchor.y else { continue }
+            let open = s.visible.indices.filter { s.visible[$0] }
+            guard open.count >= 10 else { continue } // at least 40 pt of uncovered edge
+            let i = open[open.count / 4 + Int.random(in: 0..<max(open.count / 2, 1))]
+            return Support(id: id, dx: (Float(i) + 0.5) * Surface.binWidth)
+        }
+        return nil
     }
 
     private func updateCable(dt: Float) {
@@ -382,8 +503,17 @@ final class DesktopToysEngine {
             if !c.landed { put(Toy(id: 0, kind: .cabin, pos: cabinPosition(c)).instance) }
         }
         for toy in toys { put(toy.instance) }
-        if let p = plow, let floor = bins.surfaces[.floor] {
-            put(ToySprites.plow(x: p.x, ground: floor.origin.y, direction: p.direction))
+        if let p = plow, let surface = bins.surfaces[p.surface] {
+            // Fade in/out at the ends of the Dock instead of popping into existence.
+            let inside = min(p.x - (p.from - p.margin), (p.to + p.margin) - p.x)
+            let alpha = p.surface == .floor ? 1 : min(max(inside / 40, 0), 1)
+            put(ToySprites.plow(x: p.x, ground: surface.origin.y, direction: p.direction, alpha: alpha))
+        }
+        for cloud in clouds { put(cloud.instance()) }
+        if case .drawing(let start) = grab { // live preview while drawing
+            let half = max(abs(cursor - start) / 2, [20, 12])
+            put(Cloud(id: 0, center: (start + cursor) / 2, half: [half.x, min(half.y, half.x / 1.6)], intensity: 0.3)
+                .instance(alpha: 0.55))
         }
         return n
     }

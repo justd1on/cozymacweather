@@ -1,5 +1,6 @@
 import AppKit
 import MetalKit
+import SwiftUI
 
 /// Borderless, transparent, click-through window covering one whole display on every Space.
 /// A non-activating panel, so grabbing a toy never steals focus from the app the user is working in.
@@ -28,6 +29,7 @@ final class OverlayWindow: ClickThroughWindow {
     let displayScreen: NSScreen
     let metalView: MTKView
     let renderer: MetalRenderer
+    private var cloudPopover: NSPopover?
 
     override init(screen: NSScreen) {
         displayScreen = screen
@@ -37,6 +39,7 @@ final class OverlayWindow: ClickThroughWindow {
         super.init(screen: screen)
         // Selective click-through: only take the mouse while it hovers a toy or a rollable drift.
         renderer.onMouseCapture = { [weak self] capture in self?.ignoresMouseEvents = !capture }
+        renderer.toys.onCloudClicked = { [weak self] id, rect in self?.showCloudControls(id: id, rect: rect) }
 
         metalView.colorPixelFormat = MetalContext.pixelFormat
         metalView.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -53,8 +56,33 @@ final class OverlayWindow: ClickThroughWindow {
         case .leftMouseDown: renderer.toys.mouseDown(at: p, time: event.timestamp)
         case .leftMouseDragged: renderer.toys.mouseDragged(to: p, time: event.timestamp)
         case .leftMouseUp: renderer.toys.mouseUp(at: p, time: event.timestamp)
+        case .scrollWheel:
+            let step = event.hasPreciseScrollingDeltas ? 0.004 : 0.05
+            renderer.toys.scroll(at: p, by: Float(event.scrollingDeltaY * step))
+        case .mouseMoved: break
         default: super.sendEvent(event)
         }
+        if WeatherSettings.shared.isDrawingCloud { NSCursor.cloud.set() } // keep the cloud pointer while drawing
+    }
+
+    /// Small popover under a clicked cloud: snowfall slider and remove button.
+    private func showCloudControls(id: Int, rect: CGRect) {
+        let toys = renderer.toys
+        guard let intensity = toys.cloudIntensity(id) else { return }
+        cloudPopover?.performClose(nil)
+        let popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = NSHostingController(rootView: CloudControlsView(
+            intensity: Double(intensity),
+            onChange: { toys.setCloudIntensity(id, Float($0)) },
+            onRemove: { [weak popover] in
+                toys.removeCloud(id)
+                popover?.performClose(nil)
+            }))
+        NSApp.activate()
+        popover.show(relativeTo: rect, of: metalView, preferredEdge: .minY)
+        popover.contentViewController?.view.window?.level = .popUpMenu // above app windows even in Behind mode
+        cloudPopover = popover
     }
 }
 
@@ -65,6 +93,8 @@ final class OverlayWindowManager {
     private var frames: [ChristmasFrameWindow] = []
     /// Overlays whose display is covered by a native full-screen app.
     private var fullScreen: Set<ObjectIdentifier> = []
+    private var isDrawingCloud = false
+    private var escapeMonitor: Any?
 
     init() {
         NotificationCenter.default.addObserver(
@@ -106,15 +136,39 @@ final class OverlayWindowManager {
         let s = WeatherSettings.shared
         let (level, maxPerformance, showFrame, lowPower) = (s.layer.windowLevel, s.maxPerformance, s.christmasFrame, s.isLowPower)
         let paused = s.isPaused || s.isSystemPaused
+        let drawing = s.isDrawingCloud
         WindowTracker.shared.isActive = !paused
+        if drawing != isDrawingCloud {
+            isDrawingCloud = drawing
+            drawing ? beginDrawingCloud() : endDrawingCloud()
+        }
         for (overlay, frame) in zip(overlays, frames) {
             let hidden = paused || fullScreen.contains(ObjectIdentifier(overlay))
-            overlay.level = level
+            // While drawing a cloud every overlay sits above all windows and takes the mouse everywhere.
+            overlay.level = drawing ? .popUpMenu : level
+            overlay.acceptsMouseMovedEvents = drawing
+            if drawing { overlay.ignoresMouseEvents = false }
             overlay.metalView.preferredFramesPerSecond =
                 lowPower ? 20 : maxPerformance ? overlay.displayScreen.maximumFramesPerSecond : 30
             overlay.metalView.isPaused = hidden
             if hidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
             if hidden || !showFrame { frame.orderOut(nil) } else { frame.orderFrontRegardless() }
         }
+    }
+
+    private func beginDrawingCloud() {
+        NSApp.activate()
+        NSCursor.cloud.set()
+        escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            guard event.keyCode == 53 else { return event } // Esc cancels
+            MainActor.assumeIsolated { WeatherSettings.shared.isDrawingCloud = false }
+            return nil
+        }
+    }
+
+    private func endDrawingCloud() {
+        if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+        escapeMonitor = nil
+        NSCursor.arrow.set()
     }
 }
