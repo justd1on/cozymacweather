@@ -42,10 +42,14 @@ final class MetalContext {
         }
     }
 
-    /// Prefers a precompiled metallib if one was bundled, otherwise compiles the shipped source.
+    /// Packaged app: precompiled default.metallib or Shaders.metal in Contents/Resources (see scripts/build-app.sh).
+    /// `swift run`: the source from SwiftPM's resource bundle. Source is compiled at runtime, so builds never need a metallib.
     private static func makeLibrary(_ device: MTLDevice) throws -> MTLLibrary {
-        if let library = try? device.makeDefaultLibrary(bundle: .module) { return library }
-        guard let url = Bundle.module.url(forResource: "Shaders", withExtension: "metal") else {
+        if Bundle.main.url(forResource: "default", withExtension: "metallib") != nil, let library = device.makeDefaultLibrary() {
+            return library
+        }
+        guard let url = Bundle.main.url(forResource: "Shaders", withExtension: "metal")
+                ?? Bundle.module.url(forResource: "Shaders", withExtension: "metal") else {
             throw CocoaError(.fileNoSuchFile)
         }
         return try device.makeLibrary(source: String(contentsOf: url, encoding: .utf8), options: nil)
@@ -115,11 +119,12 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         let settings = WeatherSettings.shared
         particles.bounds = [Float(view.bounds.width), Float(view.bounds.height)]
         let area = particles.bounds.x * particles.bounds.y / (1440 * 900)
-        let target = Int(Float(settings.mode.baseParticles) * Float(settings.intensity) * area)
+        let mode = settings.effectiveMode
+        let target = Int(Float(mode.baseParticles) * Float(settings.intensity) * area * (settings.isLowPower ? 0.5 : 1))
         let mouse = NSEvent.mouseLocation
         let cursor = SIMD2(Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY))
 
-        particles.update(dt: dt, mode: settings.mode, target: min(max(target, 1), Self.maxParticles),
+        particles.update(dt: dt, mode: mode, target: min(max(target, 1), Self.maxParticles),
                          wind: Float(settings.wind), cursor: cursor, plow: !toys.isInteracting,
                          screen: screenFrame, accumulate: settings.accumulation, melting: settings.melting)
         toys.update(dt: dt, now: now)

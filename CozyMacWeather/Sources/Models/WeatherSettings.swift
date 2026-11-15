@@ -34,6 +34,13 @@ final class WeatherSettings {
     var christmasFrame: Bool { didSet { save(christmasFrame, "christmasFrame") } }
     /// User pause (hotkey / popover). Not persisted — the app always starts running.
     var isPaused = false
+    /// Displays asleep, screen locked or the user session switched away: nothing should render.
+    var isSystemPaused = false
+    /// Low Power Mode: 20 FPS and half the particles.
+    var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+    /// The mode actually rendered: Pro modes fall back to Snow without a license.
+    var effectiveMode: WeatherMode { mode.isPro && !LicenseManager.shared.isPro ? .snow : mode }
 
     private init() {
         let d = UserDefaults.standard

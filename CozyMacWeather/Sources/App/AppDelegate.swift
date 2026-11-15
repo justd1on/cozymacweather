@@ -2,6 +2,7 @@ import AppKit
 import Carbon.HIToolbox
 import SwiftUI
 
+@MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
     private let popover = NSPopover()
@@ -9,7 +10,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        NSApp.setActivationPolicy(.accessory)
         overlays = OverlayWindowManager()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -28,16 +28,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 accessibilityDescription: "CozyMacWeather")
         }
         registerHotKey()
+        observeSystem()
+    }
+
+    private enum PauseReason { case displaySleep, screenLocked, sessionInactive }
+    private var pauseReasons: Set<PauseReason> = [] {
+        didSet { WeatherSettings.shared.isSystemPaused = !pauseReasons.isEmpty }
+    }
+
+    /// Stops rendering entirely while nobody can see it, and throttles in Low Power Mode.
+    private func observeSystem() {
+        func on(_ center: NotificationCenter, _ name: Notification.Name, _ body: @escaping @MainActor () -> Void) {
+            center.addObserver(forName: name, object: nil, queue: .main) { _ in MainActor.assumeIsolated(body) }
+        }
+        let workspace = NSWorkspace.shared.notificationCenter
+        let distributed = DistributedNotificationCenter.default()
+        on(workspace, NSWorkspace.screensDidSleepNotification) { [weak self] in self?.pauseReasons.insert(.displaySleep) }
+        on(workspace, NSWorkspace.screensDidWakeNotification) { [weak self] in self?.pauseReasons.remove(.displaySleep) }
+        on(workspace, NSWorkspace.sessionDidResignActiveNotification) { [weak self] in self?.pauseReasons.insert(.sessionInactive) }
+        on(workspace, NSWorkspace.sessionDidBecomeActiveNotification) { [weak self] in self?.pauseReasons.remove(.sessionInactive) }
+        on(distributed, Notification.Name("com.apple.screenIsLocked")) { [weak self] in self?.pauseReasons.insert(.screenLocked) }
+        on(distributed, Notification.Name("com.apple.screenIsUnlocked")) { [weak self] in self?.pauseReasons.remove(.screenLocked) }
+        on(.default, .NSProcessInfoPowerStateDidChange) {
+            WeatherSettings.shared.isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+        }
+    }
+
+    /// `cozymacweather://activate?key=…` from the post-checkout page.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        for url in urls where LicenseManager.shared.handle(url) {
+            showPopover() // shows the freshly unlocked state
+        }
     }
 
     @objc private func togglePopover() {
-        guard let button = statusItem.button else { return }
-        if popover.isShown {
-            popover.performClose(nil)
-        } else {
-            NSApp.activate()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        }
+        popover.isShown ? popover.performClose(nil) : showPopover()
+    }
+
+    private func showPopover() {
+        guard let button = statusItem?.button else { return }
+        NSApp.activate()
+        if !popover.isShown { popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY) }
     }
 
     /// ⌃⌥⌘L toggles pause. Carbon hotkeys work system-wide without Accessibility permission.

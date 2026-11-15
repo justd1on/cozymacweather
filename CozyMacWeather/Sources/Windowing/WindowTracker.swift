@@ -22,6 +22,8 @@ final class WindowTracker {
     /// Bumped on every poll so consumers can cheaply detect fresh data.
     private(set) var generation = 0
     private(set) var lastSpaceChange: CFTimeInterval = 0
+    /// Called after every poll (used for full-screen detection).
+    var onUpdate: (() -> Void)?
 
     var isActive = false {
         didSet { if isActive != oldValue { isActive ? poll() : timer?.invalidate() } }
@@ -70,6 +72,7 @@ final class WindowTracker {
         }
 
         generation += 1
+        onUpdate?()
         // Poll quickly while something is being dragged so carried snow follows the window smoothly.
         if moved { fastUntil = now + 1 }
         timer = Timer.scheduledTimer(withTimeInterval: now < fastUntil ? 0.05 : 0.5, repeats: false) { _ in

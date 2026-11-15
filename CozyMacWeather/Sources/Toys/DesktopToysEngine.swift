@@ -53,7 +53,8 @@ final class DesktopToysEngine {
 
     /// The overlay only takes mouse events while this is true, so everything else stays click-through.
     func wantsMouse(at p: SIMD2<Float>) -> Bool {
-        grab != nil || toys.contains { $0.contains(p) } || rollableSurface(at: p) != nil
+        guard LicenseManager.shared.isPro else { return false }
+        return grab != nil || toys.contains { $0.contains(p) } || rollableSurface(at: p) != nil
     }
 
     func mouseDown(at p: SIMD2<Float>, time: TimeInterval) {
@@ -125,6 +126,13 @@ final class DesktopToysEngine {
     // MARK: Simulation
 
     func update(dt: Float, now: CFTimeInterval) {
+        guard LicenseManager.shared.isPro else { // toys are a Pro feature
+            if !toys.isEmpty || plow != nil || cable != nil || grab != nil {
+                (toys, plow, cable, grab) = ([], nil, nil, nil)
+            }
+            Self.requests.removeAll()
+            return
+        }
         handleRequests(now: now)
         for i in toys.indices {
             if let g = grab, g.id == toys[i].id, !g.rolling { continue }

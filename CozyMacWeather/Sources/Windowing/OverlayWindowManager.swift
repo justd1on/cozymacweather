@@ -63,6 +63,8 @@ final class OverlayWindow: ClickThroughWindow {
 final class OverlayWindowManager {
     private var overlays: [OverlayWindow] = []
     private var frames: [ChristmasFrameWindow] = []
+    /// Overlays whose display is covered by a native full-screen app.
+    private var fullScreen: Set<ObjectIdentifier> = []
 
     init() {
         NotificationCenter.default.addObserver(
@@ -70,6 +72,7 @@ final class OverlayWindowManager {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.rebuild() }
         }
+        WindowTracker.shared.onUpdate = { [weak self] in self?.detectFullScreen() }
         rebuild()
         track { [weak self] in self?.applySettings() }
     }
@@ -79,21 +82,39 @@ final class OverlayWindowManager {
         frames.forEach { $0.close() }
         overlays = NSScreen.screens.map(OverlayWindow.init)
         frames = NSScreen.screens.map(ChristmasFrameWindow.init)
+        fullScreen = []
+        applySettings()
+    }
+
+    /// A regular app window exactly covering a whole display (menu bar area included) means a full-screen app.
+    private func detectFullScreen() {
+        let windows = WindowTracker.shared.windows
+        let covered = Set(overlays.filter { overlay in
+            let screen = overlay.displayScreen.frame
+            return windows.contains { window in
+                let f = window.frame
+                return abs(f.minX - screen.minX) < 1 && abs(f.minY - screen.minY) < 1
+                    && abs(f.width - screen.width) < 1 && abs(f.height - screen.height) < 1
+            }
+        }.map(ObjectIdentifier.init))
+        guard covered != fullScreen else { return }
+        fullScreen = covered
         applySettings()
     }
 
     private func applySettings() {
         let s = WeatherSettings.shared
-        let (level, paused, maxPerformance, showFrame) = (s.layer.windowLevel, s.isPaused, s.maxPerformance, s.christmasFrame)
+        let (level, maxPerformance, showFrame, lowPower) = (s.layer.windowLevel, s.maxPerformance, s.christmasFrame, s.isLowPower)
+        let paused = s.isPaused || s.isSystemPaused
         WindowTracker.shared.isActive = !paused
-        for window in overlays {
-            window.level = level
-            window.metalView.preferredFramesPerSecond = maxPerformance ? window.displayScreen.maximumFramesPerSecond : 30
-            window.metalView.isPaused = paused
-            if paused { window.orderOut(nil) } else { window.orderFrontRegardless() }
-        }
-        for window in frames {
-            if paused || !showFrame { window.orderOut(nil) } else { window.orderFrontRegardless() }
+        for (overlay, frame) in zip(overlays, frames) {
+            let hidden = paused || fullScreen.contains(ObjectIdentifier(overlay))
+            overlay.level = level
+            overlay.metalView.preferredFramesPerSecond =
+                lowPower ? 20 : maxPerformance ? overlay.displayScreen.maximumFramesPerSecond : 30
+            overlay.metalView.isPaused = hidden
+            if hidden { overlay.orderOut(nil) } else { overlay.orderFrontRegardless() }
+            if hidden || !showFrame { frame.orderOut(nil) } else { frame.orderFrontRegardless() }
         }
     }
 }

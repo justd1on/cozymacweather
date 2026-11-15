@@ -3,7 +3,12 @@ import SwiftUI
 
 struct MenuBarView: View {
     @Bindable private var settings = WeatherSettings.shared
+    private let license = LicenseManager.shared
     @State private var accessibilityTrusted = AXIsProcessTrusted()
+    @State private var upsell: String?
+    @State private var showKeyField = false
+    @State private var keyInput = ""
+    @State private var keyRejected = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -11,8 +16,20 @@ struct MenuBarView: View {
 
             LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 4), spacing: 6) {
                 ForEach(WeatherMode.allCases) { mode in
-                    ModeTile(mode: mode, selected: settings.mode == mode) { settings.mode = mode }
+                    let locked = mode.isPro && !license.isPro
+                    ModeTile(mode: mode, selected: settings.effectiveMode == mode, locked: locked) {
+                        if locked {
+                            upsell = "\(mode.title) is part of CozyMacWeather Pro."
+                        } else {
+                            settings.mode = mode
+                            upsell = nil
+                        }
+                    }
                 }
+            }
+
+            if let upsell, !license.isPro {
+                Label(upsell, systemImage: "sparkles").font(.caption).foregroundStyle(.orange)
             }
 
             Picker("Layer", selection: $settings.layer) {
@@ -39,49 +56,40 @@ struct MenuBarView: View {
                 .toggleStyle(.switch)
                 .controlSize(.small)
 
+            if settings.isLowPower {
+                Label("Low Power Mode: 20 FPS, half the particles", systemImage: "battery.25percent")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+
             if !accessibilityTrusted {
                 Button {
                     AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
                 } label: {
-                    Label("Exact Dock detection (Accessibility)…", systemImage: "dock.rectangle")
-                        .font(.caption)
+                    Label("Exact Dock detection (Accessibility)…", systemImage: "dock.rectangle").font(.caption)
                 }
                 .buttonStyle(.link)
             }
 
-            Divider()
+            if !license.isPro { unlock }
 
-            HStack {
-                Text("⌃⌥⌘L pauses anywhere").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button("Quit") { NSApp.terminate(nil) }.controlSize(.small)
-            }
+            Divider()
+            footer
         }
         .padding(16)
-        .frame(width: 320)
+        .frame(width: 330)
         .onAppear { accessibilityTrusted = AXIsProcessTrusted() }
-    }
-
-    private var toys: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Text("Desktop Toys").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer()
-                Button { DesktopToysEngine.request(.tree) } label: { Label("Tree", systemImage: "tree.fill") }
-                Button { DesktopToysEngine.request(.cableCar) } label: { Label("Cable Car", systemImage: "cablecar.fill") }
-            }
-            .controlSize(.small)
-            Text("Drag along the bottom drift to roll a snowball, stack three for a snowman, throw one to knock it down. A snowplow clears deep drifts.")
-                .font(.caption2)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
     }
 
     private var header: some View {
         HStack {
-            Label("CozyMacWeather", systemImage: "cloud.snow.fill")
-                .font(.headline)
+            Label("CozyMacWeather", systemImage: "cloud.snow.fill").font(.headline)
+            if license.isPro {
+                Text("PRO")
+                    .font(.system(size: 9, weight: .bold))
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(.orange.gradient, in: Capsule())
+                    .foregroundStyle(.white)
+            }
             Spacer()
             Button {
                 settings.isPaused.toggle()
@@ -92,11 +100,92 @@ struct MenuBarView: View {
             .help(settings.isPaused ? "Resume" : "Pause")
         }
     }
+
+    private var toys: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Desktop Toys").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                if !license.isPro { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
+                Spacer()
+                Button { DesktopToysEngine.request(.tree) } label: { Label("Tree", systemImage: "tree.fill") }
+                Button { DesktopToysEngine.request(.cableCar) } label: { Label("Cable Car", systemImage: "cablecar.fill") }
+            }
+            .controlSize(.small)
+            .disabled(!license.isPro)
+            Text(license.isPro
+                 ? "Drag along the bottom drift to roll a snowball, stack three for a snowman, throw one to knock it down. A snowplow clears deep drifts."
+                 : "Pro: snowballs & snowmen, a snowplow, Christmas trees and the notch cable car.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private var unlock: some View {
+        VStack(spacing: 8) {
+            Button {
+                license.openCheckout()
+            } label: {
+                Label("Unlock All Effects — $10", systemImage: "lock.open.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.borderedProminent)
+            .controlSize(.large)
+
+            if showKeyField {
+                HStack {
+                    TextField("CMW1-…", text: $keyInput)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(activate)
+                    Button("Activate", action: activate).disabled(keyInput.isEmpty)
+                }
+                .controlSize(.small)
+                if keyRejected {
+                    Text("That key isn't valid — paste it exactly as shown after checkout.")
+                        .font(.caption2).foregroundStyle(.red)
+                }
+            } else {
+                Button("Already purchased? Enter your license key") { showKeyField = true }
+                    .buttonStyle(.link)
+                    .font(.caption)
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Text("⌃⌥⌘L pauses").font(.caption).foregroundStyle(.secondary)
+            #if DEBUG
+            Toggle("Pro (debug)", isOn: Binding(get: { license.isPro }, set: { license.debugOverride = $0 }))
+                .toggleStyle(.switch)
+                .controlSize(.mini)
+                .font(.caption2)
+                .foregroundStyle(.orange)
+            #endif
+            Spacer()
+            if license.licenseKey != nil {
+                Button("Deactivate") { license.deactivate() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .help("Remove the license from this Mac")
+            }
+            Button("Quit") { NSApp.terminate(nil) }.controlSize(.small)
+        }
+    }
+
+    private func activate() {
+        keyRejected = !license.activate(key: keyInput)
+        if !keyRejected {
+            keyInput = ""
+            showKeyField = false
+            upsell = nil
+        }
+    }
 }
 
 private struct ModeTile: View {
     let mode: WeatherMode
     let selected: Bool
+    let locked: Bool
     let action: () -> Void
 
     var body: some View {
@@ -106,16 +195,18 @@ private struct ModeTile: View {
                 Text(mode.title).font(.system(size: 10, weight: .medium)).lineLimit(1)
             }
             .frame(maxWidth: .infinity, minHeight: 50)
+            .opacity(locked ? 0.55 : 1)
             .background(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.05),
                         in: RoundedRectangle(cornerRadius: 8))
             .overlay(alignment: .topTrailing) {
-                if mode.isPro {
+                if locked {
                     Image(systemName: "lock.fill").font(.system(size: 8)).foregroundStyle(.secondary).padding(4)
                 }
             }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(locked ? "\(mode.title) — Pro" : mode.title)
     }
 }
 
