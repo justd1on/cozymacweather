@@ -1,0 +1,74 @@
+import simd
+
+/// Where a toy rests: a surface plus its x offset from that surface's left end, so it rides along with windows.
+struct Support {
+    var id: SurfaceID
+    var dx: Float
+}
+
+/// One interactive desktop entity. Sprites are drawn procedurally by the matching kind in Shaders.metal.
+struct Toy {
+    enum Kind { case snowball, snowman, tree, cabin }
+
+    let id: Int
+    var kind: Kind
+    var radius: Float = 0          // snowball radius, or a snowman's bottom-ball radius
+    var pos: SIMD2<Float>          // bottom centre, display-local points
+    var vel: SIMD2<Float> = .zero
+    var rot: Float = 0
+    var spin: Float = 0
+    var support: Support?
+    var restsOn: Int?              // id of the snowball this one is stacked on
+
+    var isFree: Bool { support == nil && restsOn == nil }
+
+    /// Half width / half height of the sprite. Snowman proportions match the shader (balls of r, 0.72r, 0.5r + hat).
+    var half: SIMD2<Float> {
+        switch kind {
+        case .snowball: [radius, radius]
+        case .snowman: [radius * 1.75, radius * 2.275]
+        case .tree: [17, 26]
+        case .cabin: [15, 20]
+        }
+    }
+
+    var center: SIMD2<Float> { pos + [0, half.y] }
+
+    /// Top of a snowball where the next one sits when stacking.
+    var stackHeight: Float { pos.y + radius * 1.7 }
+
+    /// Generous axis-aligned hit box, so small toys are easy to grab.
+    func contains(_ p: SIMD2<Float>) -> Bool {
+        let d = abs(p - center)
+        return d.x < half.x + 4 && d.y < half.y + 4
+    }
+
+    var instance: Instance {
+        let c = center
+        switch kind {
+        case .snowball: return Instance(a: [c.x, c.y, radius + 1, rot], b: [1, 1, Float(id), Instance.snowball])
+        case .snowman: return Instance(a: [c.x, c.y, half.y, rot], b: [half.x / half.y, 1, Float(id), Instance.snowman])
+        case .tree: return Instance(a: [c.x, c.y, half.y, rot], b: [half.x / half.y, 1, Float(id), Instance.tree])
+        case .cabin: return Instance(a: [c.x, c.y, half.y, rot], b: [half.x / half.y, 1, Float(id), Instance.cabin])
+        }
+    }
+}
+
+enum ToySprites {
+    static let plowHalf = SIMD2<Float>(36, 20)
+    static let cabinHeight: Float = 40
+    /// The pulley sits this far above the cabin's bottom edge.
+    static let pulleyHeight: Float = 36
+
+    /// Mini snowplow; a negative stretch mirrors it so it always faces the way it drives.
+    static func plow(x: Float, ground: Float, direction: Float) -> Instance {
+        Instance(a: [x, ground + plowHalf.y, plowHalf.y, 0], b: [plowHalf.x / plowHalf.y * direction, 1, 0, Instance.plow])
+    }
+
+    /// One straight piece of cable between two points.
+    static func cable(from a: SIMD2<Float>, to b: SIMD2<Float>, alpha: Float) -> Instance {
+        let d = b - a, thickness: Float = 1
+        return Instance(a: [(a.x + b.x) / 2, (a.y + b.y) / 2, thickness, atan2(d.y, d.x)],
+                        b: [length(d) / 2 / thickness + 0.5, alpha, 0, Instance.cable])
+    }
+}

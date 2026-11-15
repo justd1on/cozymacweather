@@ -2,18 +2,23 @@
 using namespace metal;
 
 // Must match `Instance` / `Uniforms` in Swift.
-// a: pos.xy, size, rotation | b: stretch, alpha, phase, kind   (drifts: b.y / b.z = left / right top, 0…1)
+// a: pos.xy, size (half height), rotation | b: stretch (width / height), alpha, phase, kind
+// Drifts reuse b.y / b.z as the left / right top (0…1); a negative stretch mirrors a sprite.
 struct Instance { float4 a; float4 b; };
 struct Uniforms { float2 viewSize; float time; uint mode; };
 
-// Instance kinds: 0…7 = WeatherMode.shaderID, plus accumulation layers.
-constant uint kRain = 1, kSnowDrift = 8, kWaterFilm = 9;
+// Instance kinds: 0…7 = WeatherMode.shaderID, then accumulation layers and toys.
+constant uint kRain = 1, kBlossom = 2, kLeaves = 3, kFireflies = 4, kMeteors = 5, kFog = 6, kDandelions = 7,
+              kSnowDrift = 8, kWaterFilm = 9, kSnowball = 10, kSnowman = 11, kPlow = 12, kTree = 13,
+              kCabin = 14, kCable = 15;
 
 struct VOut {
     float4 position [[position]];
     float2 uv;      // quad-local coords in [-1, 1]; x runs along the stretch axis
+    float2 extent;  // half size of the quad in points, so sprites can be drawn in point units
     float alpha;
     float phase;
+    float rot;
     uint kind [[flat]];
 };
 
@@ -29,13 +34,101 @@ vertex VOut particleVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     VOut o;
     o.position = float4(world / u.viewSize * 2.0 - 1.0, 0.0, 1.0);
     o.uv = c;
+    o.extent = float2(abs(p.a.z * p.b.x), p.a.z);
     o.alpha = p.b.y;
     o.phase = p.b.z;
+    o.rot = p.a.w;
     o.kind = uint(p.b.w);
     return o;
 }
 
+// MARK: - Helpers
 // All outputs are premultiplied alpha. Returning alpha = 0 with non-zero rgb gives additive light.
+
+static float hash21(float2 p) {
+    p = fract(p * float2(123.34, 456.21));
+    p += dot(p, p + 45.32);
+    return fract(p.x * p.y);
+}
+
+static float vnoise(float2 p) {
+    float2 i = floor(p), f = fract(p), u = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash21(i), hash21(i + float2(1, 0)), u.x),
+               mix(hash21(i + float2(0, 1)), hash21(i + float2(1, 1)), u.x), u.y);
+}
+
+static float fbm(float2 p) {
+    float v = 0.0, a = 0.5;
+    for (int i = 0; i < 3; i++) { v += a * vnoise(p); p *= 2.03; a *= 0.5; }
+    return v;
+}
+
+static float fillAA(float d, float aa) { return 1.0 - smoothstep(-aa, aa, d); }
+
+/// Composites a layer of colour `col` with coverage `a` on top of `dst`.
+static void over(thread float4 &dst, float3 col, float a) { dst = float4(col * a, a) + dst * (1.0 - a); }
+
+static float sdBox(float2 p, float2 b) {
+    float2 d = abs(p) - b;
+    return length(max(d, 0.0)) + min(max(d.x, d.y), 0.0);
+}
+
+static float sdRoundBox(float2 p, float2 b, float r) { return sdBox(p, b - r) - r; }
+
+static float sdSegment(float2 p, float2 a, float2 b) {
+    float2 pa = p - a, ba = b - a;
+    return length(pa - ba * clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0));
+}
+
+static float sdTriangle(float2 p, float2 p0, float2 p1, float2 p2) {
+    float2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+    float2 v0 = p - p0, v1 = p - p1, v2 = p - p2;
+    float2 pq0 = v0 - e0 * clamp(dot(v0, e0) / dot(e0, e0), 0.0, 1.0);
+    float2 pq1 = v1 - e1 * clamp(dot(v1, e1) / dot(e1, e1), 0.0, 1.0);
+    float2 pq2 = v2 - e2 * clamp(dot(v2, e2) / dot(e2, e2), 0.0, 1.0);
+    float s = sign(e0.x * e2.y - e0.y * e2.x);
+    float2 d = min(min(float2(dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x)),
+                       float2(dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x))),
+                   float2(dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x)));
+    return -sqrt(d.x) * sign(d.y);
+}
+
+static float sdStar5(float2 p, float r, float rf) {
+    const float2 k1 = float2(0.809016994375, -0.587785252292);
+    const float2 k2 = float2(-k1.x, k1.y);
+    p.x = abs(p.x);
+    p -= 2.0 * max(dot(k1, p), 0.0) * k1;
+    p -= 2.0 * max(dot(k2, p), 0.0) * k2;
+    p.x = abs(p.x);
+    p.y -= r;
+    float2 ba = rf * float2(-k1.y, k1.x) - float2(0, 1);
+    float h = clamp(dot(p, ba) / dot(ba, ba), 0.0, r);
+    return length(p - ba * h) * sign(p.y * ba.x - p.x * ba.y);
+}
+
+/// Sprite-space position in points (origin at the quad centre, y up) and an anti-aliasing width.
+static float2 spritePoint(VOut in) { return in.uv * in.extent; }
+static float spriteAA(float2 p) { return length(fwidth(p)) * 0.7; }
+
+/// Lit snow sphere. The light stays fixed on screen even when the sprite rotates.
+static float3 snowShade(float2 p, float r, float rot) {
+    float2 n = p / r;
+    float nz = sqrt(max(1.0 - dot(n, n), 0.0));
+    float c = cos(-rot), s = sin(-rot);
+    float2 l = float2(-0.45, 0.55);
+    l = float2(l.x * c - l.y * s, l.x * s + l.y * c);
+    float diffuse = clamp(dot(float3(n, nz), normalize(float3(l, 0.7))), 0.0, 1.0);
+    float grain = vnoise(p * 0.35) * 0.08; // texture that turns with the ball, so rolling reads
+    return mix(float3(0.70, 0.77, 0.88), float3(1.0), 0.35 + 0.65 * diffuse) - grain;
+}
+
+static void snowBall(thread float4 &o, float2 p, float2 c, float r, float rot, float aa) {
+    float d = length(p - c) - r;
+    over(o, float3(0.60, 0.67, 0.79), fillAA(d, aa));
+    over(o, snowShade(p - c, r, rot), fillAA(d + 0.9, aa));
+}
+
+// MARK: - Weather
 
 static float4 snow(VOut in) {
     float d = length(in.uv);
@@ -54,6 +147,91 @@ static float4 rain(VOut in) {
     return float4(col * a, a);
 }
 
+/// Squash factor that fakes a petal or leaf turning over in 3D.
+static float flutter(VOut in, float t, float speed) {
+    return cos(t * speed * (1.0 + fract(in.phase * 3.7)) + in.phase * 5.0);
+}
+
+static float4 blossom(VOut in, float t) {
+    float f = flutter(in, t, 1.4);
+    float2 p = float2(in.uv.x, in.uv.y / max(abs(f), 0.18));
+    // Teardrop petal, narrow at the base, with the cherry-blossom notch at the tip.
+    float body = length(float2(p.x / (0.42 + 0.22 * (p.y + 1.0)), p.y / 0.92));
+    float a = fillAA(body - 1.0, 0.08) * smoothstep(0.20, 0.30, length(p - float2(0.0, 0.95)));
+    float3 col = mix(float3(0.93, 0.52, 0.65), float3(1.0, 0.86, 0.91), smoothstep(-0.9, 0.5, p.y));
+    col = mix(col, float3(0.86, 0.45, 0.58), smoothstep(0.75, 1.0, body) * 0.6); // darker rim for light backgrounds
+    col *= f < 0.0 ? 0.88 : 1.0;                                                  // back side is a touch darker
+    a *= in.alpha;
+    return float4(col * a, a);
+}
+
+static float4 leaves(VOut in, float t) {
+    float f = flutter(in, t, 1.8);
+    float2 p = float2(in.uv.x / max(abs(f), 0.2), in.uv.y);
+    // Pointed leaf along y with a stem at the bottom and a midrib vein.
+    float width = 0.55 * pow(max(1.0 - p.y * p.y, 0.0), 0.8) * (1.0 + 0.25 * sin(p.y * 9.0 + in.phase));
+    float leaf = fillAA(abs(p.x) - width, 0.06) * step(-0.95, p.y);
+    float stem = fillAA(abs(p.x) - 0.05, 0.03) * step(-1.0, p.y) * step(p.y, -0.75);
+    float a = max(leaf, stem);
+    float pick = fract(in.phase * 1.7);
+    float3 col = pick < 0.3 ? float3(0.93, 0.45, 0.10) : pick < 0.55 ? float3(0.80, 0.18, 0.10)
+               : pick < 0.8 ? float3(0.95, 0.72, 0.15) : float3(0.58, 0.32, 0.12);
+    col *= 0.85 + 0.15 * smoothstep(0.0, 0.5, width - abs(p.x));
+    col = mix(col, col * 0.6, fillAA(abs(p.x) - 0.025, 0.02) * leaf); // vein
+    col = mix(col, float3(0.40, 0.22, 0.08), stem);
+    col *= f < 0.0 ? 0.85 : 1.0;
+    a *= in.alpha;
+    return float4(col * a, a);
+}
+
+static float4 fireflies(VOut in, float t) {
+    float d = length(in.uv);
+    float pulse = 0.35 + 0.65 * (0.5 + 0.5 * sin(t * (1.5 + fract(in.phase * 5.0) * 2.0) + in.phase * 7.0));
+    float core = smoothstep(0.2, 0.05, d) * pulse * in.alpha;
+    float glow = exp(-d * d * 4.0) * 0.9 * pulse * in.alpha;
+    // Additive halo for dark backgrounds, plus an opaque warm core so it still reads on light ones.
+    float3 halo = float3(0.75, 0.95, 0.30) * glow, body = float3(0.95, 0.82, 0.25) * core;
+    return float4(body + halo * (1.0 - core), core * 0.85);
+}
+
+static float4 meteors(VOut in) {
+    float along = in.uv.x * 0.5 + 0.5;                                // 0 = tail, 1 = head
+    float across = abs(in.uv.y) / (0.15 + 0.85 * along);
+    float trail = exp(-across * across * 6.0) * pow(along, 2.2);
+    float head = exp(-((in.uv.x - 0.92) * (in.uv.x - 0.92) * 120.0 + in.uv.y * in.uv.y * 4.0));
+    float linearLight = (trail + head * 1.8) * in.alpha;              // summed in linear space…
+    float3 col = float3(0.78, 0.87, 1.0) * sqrt(min(linearLight, 1.5)); // …then roughly gamma-encoded
+    return float4(col, linearLight * 0.04);
+}
+
+static float4 fog(VOut in, float t) {
+    float d = length(in.uv);
+    float n = fbm(in.uv * 1.6 + in.phase * 3.0 + float2(t * 0.03, t * 0.01));
+    float a = exp(-d * d * 3.0) * smoothstep(1.0, 0.75, d) * (0.45 + 0.55 * n) * in.alpha;
+    return float4(float3(0.88, 0.90, 0.93) * a, a);
+}
+
+static float4 dandelions(VOut in) {
+    float2 p = in.uv;
+    float4 o = float4(0.0);
+    float stem = fillAA(abs(p.x) - 0.035, 0.03) * step(-0.78, p.y) * step(p.y, 0.1);
+    over(o, float3(0.62, 0.60, 0.55), stem * 0.9);
+    float seed = fillAA(length((p - float2(0.0, -0.84)) / float2(0.07, 0.13)) - 1.0, 0.15);
+    over(o, float3(0.45, 0.36, 0.25), seed);
+
+    // Pappus: thin rays fanning upward from the top of the stem, tipped with a soft halo.
+    float2 q = p - float2(0.0, 0.1);
+    float r = length(q), angle = atan2(q.x, q.y);
+    float fan = step(abs(angle), 1.35) * step(r, 0.85);
+    float rays = 14.0, k = angle / 2.7 * rays;
+    float ray = fillAA(abs(fract(k + 0.5) - 0.5) * (2.7 / rays) * r - 0.012, 0.012) * fan;
+    float halo = exp(-pow((r - 0.8) / 0.09, 2.0)) * step(abs(angle), 1.45) * 0.55;
+    over(o, float3(1.0), max(ray * 0.85, halo));
+    return o * in.alpha;
+}
+
+// MARK: - Accumulation
+
 /// One height-map column whose top slopes from the left to the right neighbour average.
 static float4 drift(VOut in, float3 low, float3 high, float3 rim, float opacity) {
     float top = mix(in.alpha, in.phase, in.uv.x * 0.5 + 0.5) * 2.0 - 1.0;
@@ -64,11 +242,138 @@ static float4 drift(VOut in, float3 low, float3 high, float3 rim, float opacity)
     return float4(col * a, a);
 }
 
+// MARK: - Toys (drawn in point units; base of the sprite is at y = -extent.y)
+
+static float4 snowballSprite(VOut in) {
+    float2 p = spritePoint(in);
+    float4 o = float4(0.0);
+    snowBall(o, p, float2(0.0), in.extent.y - 1.0, in.rot, spriteAA(p));
+    return o * in.alpha;
+}
+
+static float4 snowmanSprite(VOut in) {
+    float2 p = spritePoint(in);
+    float aa = spriteAA(p);
+    float r1 = in.extent.y / 2.275, r2 = r1 * 0.72, r3 = r1 * 0.5, base = -in.extent.y;
+    float2 c1 = float2(0, base + r1), c2 = float2(0, base + r1 * 2.462), c3 = float2(0, base + r1 * 3.499);
+    float4 o = float4(0.0);
+
+    float arms = min(sdSegment(p, c2 + float2(-r2 * 0.8, r2 * 0.1), c2 + float2(-r1 * 1.7, r2 * 0.9)),
+                     sdSegment(p, c2 + float2(r2 * 0.8, r2 * 0.1), c2 + float2(r1 * 1.7, r2 * 0.9)));
+    over(o, float3(0.36, 0.22, 0.12), fillAA(arms - max(r1 * 0.06, 0.9), aa));
+
+    snowBall(o, p, c1, r1, in.rot, aa);
+    snowBall(o, p, c2, r2, in.rot, aa);
+    snowBall(o, p, c3, r3, in.rot, aa);
+
+    for (int k = 0; k < 3; k++) { // coal buttons
+        over(o, float3(0.12), fillAA(length(p - c2 - float2(0, r2 * (0.45 - 0.45 * k))) - r2 * 0.11, aa));
+    }
+    float3 red = float3(0.80, 0.12, 0.14);
+    over(o, red, fillAA(sdRoundBox(p - c3 + float2(0, r3 * 0.92), float2(r3 * 1.02, r3 * 0.2), r3 * 0.12), aa));
+    over(o, red * 0.85, fillAA(sdRoundBox(p - c3 - float2(r3 * 0.45, -r3 * 1.4), float2(r3 * 0.18, r3 * 0.42), r3 * 0.08), aa));
+    for (int s = -1; s <= 1; s += 2) { // eyes
+        over(o, float3(0.1), fillAA(length(p - c3 - float2(s * r3 * 0.35, r3 * 0.22)) - r3 * 0.12, aa));
+    }
+    over(o, float3(0.95, 0.50, 0.12),
+         fillAA(sdTriangle(p, c3 + float2(0.05, 0.02) * r3, c3 + float2(0.95, -0.08) * r3, c3 + float2(0.05, -0.2) * r3), aa));
+    float3 hat = float3(0.13, 0.13, 0.15);
+    over(o, hat, fillAA(sdRoundBox(p - c3 - float2(0, r3 * 0.85), float2(r3 * 0.95, r3 * 0.1), r3 * 0.05), aa));
+    over(o, hat, fillAA(sdRoundBox(p - c3 - float2(0, r3 * 1.3), float2(r3 * 0.6, r3 * 0.45), r3 * 0.06), aa));
+    over(o, red, fillAA(sdBox(p - c3 - float2(0, r3 * 1.0), float2(r3 * 0.6, r3 * 0.09)), aa));
+    return o * in.alpha;
+}
+
+static float4 plowSprite(VOut in, float t) {
+    float2 p = spritePoint(in);
+    float aa = spriteAA(p);
+    float4 o = float4(0.0);
+    float3 yellow = float3(0.98, 0.74, 0.10), trim = yellow * 0.7;
+    over(o, trim, fillAA(sdRoundBox(p - float2(-4, -3), float2(23, 8.5), 3.0), aa));
+    over(o, yellow, fillAA(sdRoundBox(p - float2(-4, -3), float2(22, 7.5), 2.5), aa));
+    over(o, trim, fillAA(sdRoundBox(p - float2(-13, 8), float2(9.5, 8.5), 2.5), aa));
+    over(o, yellow, fillAA(sdRoundBox(p - float2(-13, 8), float2(8.5, 7.5), 2.0), aa));
+    over(o, float3(0.70, 0.85, 0.97), fillAA(sdRoundBox(p - float2(-11, 9), float2(5, 4.5), 1.5), aa));
+    float blink = 0.5 + 0.5 * sin(t * 9.0);
+    over(o, mix(float3(0.6, 0.25, 0.0), float3(1.0, 0.6, 0.1), blink), fillAA(length(p - float2(-13, 17.3)) - 2.6, aa));
+    over(o, float3(0.45, 0.47, 0.50), fillAA(sdBox(p - float2(22, -7), float2(3, 2.5)), aa));
+    over(o, float3(0.95, 0.42, 0.08), fillAA(sdRoundBox(p - float2(30, -8), float2(4, 11), 1.5), aa));
+    over(o, float3(0.15), fillAA(sdBox(p - float2(30, -8), float2(4, 1.2)), aa) * 0.8);
+    for (int w = 0; w < 2; w++) {
+        float2 c = float2(w == 0 ? -20.0 : 10.0, -13.0);
+        over(o, float3(0.12), fillAA(length(p - c) - 6.5, aa));
+        over(o, float3(0.55), fillAA(length(p - c) - 2.5, aa));
+    }
+    return o * in.alpha;
+}
+
+static float4 treeSprite(VOut in, float t) {
+    float2 p = spritePoint(in);
+    float aa = spriteAA(p);
+    float4 o = float4(0.0);
+    over(o, float3(0.42, 0.25, 0.12), fillAA(sdBox(p - float2(0, -22), float2(3, 4)), aa));
+    float3 green = float3(0.10, 0.45, 0.20), dark = float3(0.05, 0.28, 0.12);
+    float tiers[3][3] = {{-18, 17, -1}, {-8, 13.5, 8.5}, {1, 10, 16.5}}; // base y, half width, apex y
+    for (int i = 0; i < 3; i++) {
+        float d = sdTriangle(p, float2(-tiers[i][1], tiers[i][0]), float2(tiers[i][1], tiers[i][0]), float2(0, tiers[i][2]));
+        over(o, dark, fillAA(d, aa));
+        over(o, green * (1.0 + 0.12 * i), fillAA(d + 1.0, aa));
+        over(o, float3(0.95, 0.97, 1.0), fillAA(d + 1.0, aa) * smoothstep(tiers[i][0] + 3.5, tiers[i][0] + 1.5, p.y) * 0.85); // snow on the branch tips
+    }
+    float2 baubles[7] = {float2(-9, -14), float2(7, -13), float2(-2, -8), float2(6, -3), float2(-6, 1), float2(2, 6), float2(-3, 11)};
+    float3 colors[4] = {float3(0.9, 0.15, 0.15), float3(1.0, 0.8, 0.2), float3(0.3, 0.55, 1.0), float3(0.95, 0.45, 0.75)};
+    for (int i = 0; i < 7; i++) {
+        float twinkle = 0.65 + 0.35 * sin(t * 3.0 + i * 1.7 + in.phase);
+        over(o, colors[i % 4] * twinkle, fillAA(length(p - baubles[i]) - 1.9, aa));
+    }
+    float star = sdStar5(p - float2(0, 19.5), 5.5, 0.45);
+    over(o, float3(1.0, 0.85, 0.25), exp(-max(star, 0.0) * 0.5) * 0.35 * (0.7 + 0.3 * sin(t * 2.0)));
+    over(o, float3(1.0, 0.85, 0.25), fillAA(star, aa));
+    return o * in.alpha;
+}
+
+static float4 cabinSprite(VOut in) {
+    float2 p = spritePoint(in);
+    float aa = spriteAA(p);
+    float4 o = float4(0.0);
+    over(o, float3(0.5), fillAA(sdBox(p - float2(0, 9), float2(1, 6)), aa));
+    over(o, float3(0.2), fillAA(length(p - float2(0, 16)) - 3.2, aa));
+    over(o, float3(0.6), fillAA(length(p - float2(0, 16)) - 1.2, aa));
+    float3 red = float3(0.85, 0.15, 0.15);
+    over(o, red * 0.6, fillAA(sdRoundBox(p - float2(0, -6), float2(14.5, 12.5), 4.0), aa));
+    over(o, red, fillAA(sdRoundBox(p - float2(0, -6), float2(13.5, 11.5), 3.5), aa));
+    over(o, red * 0.7, fillAA(sdBox(p - float2(0, 3), float2(13.5, 1.5)), aa));
+    over(o, float3(0.95), fillAA(sdBox(p - float2(0, -14.5), float2(13.5, 1.2)), aa));
+    for (int s = -1; s <= 1; s += 2) {
+        over(o, float3(0.72, 0.87, 1.0), fillAA(sdRoundBox(p - float2(s * 6.5, -4), float2(4.5, 4), 1.5), aa));
+        over(o, float3(1.0), fillAA(sdBox(p - float2(s * 6.5 - 2, -2), float2(0.8, 1.6)), aa) * 0.6);
+    }
+    return o * in.alpha;
+}
+
+static float4 cableSprite(VOut in) {
+    float a = (1.0 - smoothstep(0.35, 1.0, abs(in.uv.y))) * in.alpha;
+    return float4(float3(0.42, 0.44, 0.48) * a, a);
+}
+
 fragment float4 particleFragment(VOut in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
+    float t = u.time;
     switch (in.kind) {
         case kRain: return rain(in);
+        case kBlossom: return blossom(in, t);
+        case kLeaves: return leaves(in, t);
+        case kFireflies: return fireflies(in, t);
+        case kMeteors: return meteors(in);
+        case kFog: return fog(in, t);
+        case kDandelions: return dandelions(in);
         case kSnowDrift: return drift(in, float3(0.80, 0.86, 0.95), float3(1.0), float3(0.68, 0.75, 0.87), 1.0);
         case kWaterFilm: return drift(in, float3(0.12, 0.18, 0.26), float3(0.70, 0.80, 0.92), float3(0.95, 0.98, 1.0), 0.55);
+        case kSnowball: return snowballSprite(in);
+        case kSnowman: return snowmanSprite(in);
+        case kPlow: return plowSprite(in, t);
+        case kTree: return treeSprite(in, t);
+        case kCabin: return cabinSprite(in);
+        case kCable: return cableSprite(in);
         default: return snow(in);
     }
 }

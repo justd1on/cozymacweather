@@ -2,9 +2,12 @@ import AppKit
 import MetalKit
 
 /// Borderless, transparent, click-through window covering one whole display on every Space.
-class ClickThroughWindow: NSWindow {
+/// A non-activating panel, so grabbing a toy never steals focus from the app the user is working in.
+class ClickThroughWindow: NSPanel {
     init(screen: NSScreen) {
-        super.init(contentRect: screen.frame, styleMask: .borderless, backing: .buffered, defer: false)
+        super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel],
+                   backing: .buffered, defer: false)
+        hidesOnDeactivate = false
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -29,9 +32,11 @@ final class OverlayWindow: ClickThroughWindow {
     override init(screen: NSScreen) {
         displayScreen = screen
         let frame = screen.frame
-        renderer = MetalRenderer(screenFrame: frame)
+        renderer = MetalRenderer(screen: screen)
         metalView = MTKView(frame: CGRect(origin: .zero, size: frame.size), device: MetalContext.shared.device)
         super.init(screen: screen)
+        // Selective click-through: only take the mouse while it hovers a toy or a rollable drift.
+        renderer.onMouseCapture = { [weak self] capture in self?.ignoresMouseEvents = !capture }
 
         metalView.colorPixelFormat = MetalContext.pixelFormat
         metalView.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
@@ -40,6 +45,16 @@ final class OverlayWindow: ClickThroughWindow {
         metalView.drawableSize = MetalRenderer.drawableSize(for: frame.size, backingScale: screen.backingScaleFactor)
         metalView.delegate = renderer
         contentView = metalView
+    }
+
+    override func sendEvent(_ event: NSEvent) {
+        let p = SIMD2(Float(event.locationInWindow.x), Float(event.locationInWindow.y))
+        switch event.type {
+        case .leftMouseDown: renderer.toys.mouseDown(at: p, time: event.timestamp)
+        case .leftMouseDragged: renderer.toys.mouseDragged(to: p, time: event.timestamp)
+        case .leftMouseUp: renderer.toys.mouseUp(at: p, time: event.timestamp)
+        default: super.sendEvent(event)
+        }
     }
 }
 

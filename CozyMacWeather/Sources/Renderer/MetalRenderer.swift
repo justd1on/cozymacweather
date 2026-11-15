@@ -1,3 +1,4 @@
+import AppKit
 import MetalKit
 import QuartzCore
 
@@ -51,29 +52,47 @@ final class MetalContext {
     }
 }
 
-/// Simulates and draws one display's particles in a single instanced draw call.
+/// Simulates and draws one display's weather, drifts and toys in a single instanced draw call.
 @MainActor
 final class MetalRenderer: NSObject, MTKViewDelegate {
     static let maxParticles = 10_000
-    /// Weather particles + debris + one instance per drift bin.
+    /// Weather particles + debris + one instance per drift bin + toys.
     static let maxInstances = 16_384
     static let maxPixels: CGFloat = 1920 * 1080
     private static let framesInFlight = 3
 
     let particles: ParticleSystem
+    let toys: DesktopToysEngine
     /// The display this renderer covers, in AppKit global coordinates.
     let screenFrame: CGRect
+    /// Called when the overlay should start (true) or stop (false) receiving mouse events.
+    var onMouseCapture: ((Bool) -> Void)?
+
     private let context = MetalContext.shared
     // Ring of instance buffers so the CPU never writes into a buffer the GPU is still reading.
     private let buffers: [MTLBuffer]
     private let inFlight = DispatchSemaphore(value: framesInFlight)
     private var bufferIndex = 0
+    private var capturesMouse = false
     private let startTime = CACurrentMediaTime()
     private var lastTime = CACurrentMediaTime()
 
-    init(screenFrame: CGRect) {
-        self.screenFrame = screenFrame
-        particles = ParticleSystem(bounds: [Float(screenFrame.width), Float(screenFrame.height)])
+    init(screen: NSScreen) {
+        let frame = screen.frame
+        screenFrame = frame
+        let bounds = SIMD2(Float(frame.width), Float(frame.height))
+        particles = ParticleSystem(bounds: bounds)
+
+        // Cable car anchor: centre of the notch if there is one, else the top centre, just below the menu bar.
+        var notchX = frame.width / 2
+        if let left = screen.auxiliaryTopLeftArea, let right = screen.auxiliaryTopRightArea {
+            notchX = (left.width + frame.width - right.width) / 2
+        }
+        let menuBar = frame.maxY - screen.visibleFrame.maxY
+        toys = DesktopToysEngine(bins: particles.bins, bounds: bounds,
+                                 anchor: [Float(notchX), Float(frame.height - menuBar)],
+                                 isPrimary: screen == NSScreen.screens.first)
+
         let length = MemoryLayout<Instance>.stride * Self.maxInstances
         buffers = (0..<Self.framesInFlight).map { _ in
             MetalContext.shared.device.makeBuffer(length: length, options: .storageModeShared)!
@@ -98,10 +117,18 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         let area = particles.bounds.x * particles.bounds.y / (1440 * 900)
         let target = Int(Float(settings.mode.baseParticles) * Float(settings.intensity) * area)
         let mouse = NSEvent.mouseLocation
+        let cursor = SIMD2(Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY))
+
         particles.update(dt: dt, mode: settings.mode, target: min(max(target, 1), Self.maxParticles),
-                         wind: Float(settings.wind),
-                         cursor: [Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY)],
+                         wind: Float(settings.wind), cursor: cursor, plow: !toys.isInteracting,
                          screen: screenFrame, accumulate: settings.accumulation, melting: settings.melting)
+        toys.update(dt: dt, now: now)
+
+        let wantsMouse = toys.wantsMouse(at: cursor)
+        if wantsMouse != capturesMouse {
+            capturesMouse = wantsMouse
+            onMouseCapture?(wantsMouse)
+        }
 
         inFlight.wait()
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
@@ -113,9 +140,14 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
         bufferIndex = (bufferIndex + 1) % Self.framesInFlight
         let buffer = buffers[bufferIndex]
-        let count = particles.write(into: buffer.contents().bindMemory(to: Instance.self, capacity: Self.maxInstances),
-                                    capacity: Self.maxInstances)
-        var uniforms = Uniforms(viewSize: particles.bounds, time: Float(now - startTime),
+        let out = buffer.contents().bindMemory(to: Instance.self, capacity: Self.maxInstances)
+        // Back to front: drifts, toys, falling weather and debris.
+        var count = particles.bins.write(into: out, capacity: Self.maxInstances)
+        count = toys.write(into: out, at: count, capacity: Self.maxInstances)
+        count = particles.write(into: out, at: count, capacity: Self.maxInstances)
+
+        // Wrapped so Float precision stays fine for animations after days of uptime.
+        var uniforms = Uniforms(viewSize: particles.bounds, time: Float(fmod(now - startTime, 10_000)),
                                 mode: particles.mode.shaderID)
 
         if count > 0 {

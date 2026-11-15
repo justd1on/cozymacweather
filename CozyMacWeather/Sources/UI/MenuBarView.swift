@@ -21,6 +21,8 @@ struct MenuBarView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
 
+            toys
+
             LabeledSlider(title: "Intensity", systemImage: "dial.medium", value: $settings.intensity, range: 0.1...1)
             LabeledSlider(title: "Wind", systemImage: "wind", value: $settings.wind, range: -1...1)
 
@@ -58,6 +60,22 @@ struct MenuBarView: View {
         .padding(16)
         .frame(width: 320)
         .onAppear { accessibilityTrusted = AXIsProcessTrusted() }
+    }
+
+    private var toys: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Text("Desktop Toys").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+                Button { DesktopToysEngine.request(.tree) } label: { Label("Tree", systemImage: "tree.fill") }
+                Button { DesktopToysEngine.request(.cableCar) } label: { Label("Cable Car", systemImage: "cablecar.fill") }
+            }
+            .controlSize(.small)
+            Text("Drag along the bottom drift to roll a snowball, stack three for a snowman, throw one to knock it down. A snowplow clears deep drifts.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var header: some View {

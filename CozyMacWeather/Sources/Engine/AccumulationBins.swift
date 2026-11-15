@@ -30,6 +30,8 @@ struct Surface {
         self.collectsWater = collectsWater
     }
 
+    var width: Float { Float(snow.count) * Self.binWidth }
+
     func x(_ i: Int) -> Float { origin.x + (Float(i) + 0.5) * Self.binWidth }
 
     func bin(at x: Float) -> Int? {
@@ -263,6 +265,31 @@ final class AccumulationBins {
             surfaces.values[i].settle(dt: dt, melt: melt, released: &released)
             if let cursor { surfaces.values[i].plow(cursor: cursor, velocity: cursorVelocity, released: &released) }
         }
+    }
+
+    /// Height a toy rests at on `id` at local x (sunk a little into the drift), or nil when x is off the surface.
+    func restingHeight(on id: SurfaceID, at x: Float) -> Float? {
+        guard let s = surfaces[id], s.present, let i = s.bin(at: x) else { return nil }
+        return s.origin.y + s.snow[i] * 0.6
+    }
+
+    /// The highest visible surface a falling body crossed between `a` and `b`.
+    func support(from a: SIMD2<Float>, to b: SIMD2<Float>) -> (id: SurfaceID, y: Float)? {
+        guard b.y <= a.y else { return nil }
+        var best: (id: SurfaceID, y: Float)?
+        for (id, s) in surfaces where s.present {
+            guard let i = s.bin(at: b.x), s.visible[i] else { continue }
+            let top = s.origin.y + s.snow[i] * 0.6
+            if a.y >= top, b.y <= top, top > best?.y ?? -.infinity { best = (id, top) }
+        }
+        return best
+    }
+
+    /// Removes a fraction of the snow in the bin under x and returns how much was taken.
+    func take(from id: SurfaceID, at x: Float, fraction: Float) -> Float {
+        guard let i = surfaces[id]?.bin(at: x), let h = surfaces[id]?.snow[i] else { return 0 }
+        surfaces[id]?.snow[i] = h * (1 - fraction)
+        return h * fraction
     }
 
     func write(into out: UnsafeMutablePointer<Instance>, capacity: Int) -> Int {
