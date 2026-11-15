@@ -1,7 +1,9 @@
+import ApplicationServices
 import SwiftUI
 
 struct MenuBarView: View {
     @Bindable private var settings = WeatherSettings.shared
+    @State private var accessibilityTrusted = AXIsProcessTrusted()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -22,9 +24,27 @@ struct MenuBarView: View {
             LabeledSlider(title: "Intensity", systemImage: "dial.medium", value: $settings.intensity, range: 0.1...1)
             LabeledSlider(title: "Wind", systemImage: "wind", value: $settings.wind, range: -1...1)
 
+            HStack(spacing: 16) {
+                Toggle("Accumulate", isOn: $settings.accumulation)
+                Toggle("Melt", isOn: $settings.melting).disabled(!settings.accumulation)
+                Spacer()
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
             Toggle("Max Performance (60/120 FPS)", isOn: $settings.maxPerformance)
                 .toggleStyle(.switch)
                 .controlSize(.small)
+
+            if !accessibilityTrusted {
+                Button {
+                    AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
+                } label: {
+                    Label("Exact Dock detection (Accessibility)…", systemImage: "dock.rectangle")
+                        .font(.caption)
+                }
+                .buttonStyle(.link)
+            }
 
             Divider()
 
@@ -36,6 +56,7 @@ struct MenuBarView: View {
         }
         .padding(16)
         .frame(width: 320)
+        .onAppear { accessibilityTrusted = AXIsProcessTrusted() }
     }
 
     private var header: some View {

@@ -10,7 +10,7 @@ final class OverlayWindow: NSWindow {
     init(screen: NSScreen) {
         displayScreen = screen
         let frame = screen.frame
-        renderer = MetalRenderer(size: frame.size)
+        renderer = MetalRenderer(screenFrame: frame)
         metalView = MTKView(frame: CGRect(origin: .zero, size: frame.size), device: MetalContext.shared.device)
         super.init(contentRect: frame, styleMask: .borderless, backing: .buffered, defer: false)
 
@@ -61,6 +61,7 @@ final class OverlayWindowManager {
     private func applySettings() {
         let s = WeatherSettings.shared
         let (level, paused, maxPerformance) = (s.layer.windowLevel, s.isPaused, s.maxPerformance)
+        WindowTracker.shared.isActive = !paused
         for window in overlays {
             window.level = level
             window.metalView.preferredFramesPerSecond = maxPerformance ? window.displayScreen.maximumFramesPerSecond : 30

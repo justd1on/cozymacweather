@@ -2,15 +2,19 @@
 using namespace metal;
 
 // Must match `Instance` / `Uniforms` in Swift.
-struct Instance { float4 a; float4 b; }; // a: pos.xy, size, rotation | b: stretch, alpha, phase, depth
+// a: pos.xy, size, rotation | b: stretch, alpha, phase, kind   (drifts: b.y / b.z = left / right top, 0…1)
+struct Instance { float4 a; float4 b; };
 struct Uniforms { float2 viewSize; float time; uint mode; };
+
+// Instance kinds: 0…7 = WeatherMode.shaderID, plus accumulation layers.
+constant uint kRain = 1, kSnowDrift = 8, kWaterFilm = 9;
 
 struct VOut {
     float4 position [[position]];
     float2 uv;      // quad-local coords in [-1, 1]; x runs along the stretch axis
     float alpha;
     float phase;
-    float depth;
+    uint kind [[flat]];
 };
 
 vertex VOut particleVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
@@ -27,7 +31,7 @@ vertex VOut particleVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.uv = c;
     o.alpha = p.b.y;
     o.phase = p.b.z;
-    o.depth = p.b.w;
+    o.kind = uint(p.b.w);
     return o;
 }
 
@@ -50,9 +54,21 @@ static float4 rain(VOut in) {
     return float4(col * a, a);
 }
 
+/// One height-map column whose top slopes from the left to the right neighbour average.
+static float4 drift(VOut in, float3 low, float3 high, float3 rim, float opacity) {
+    float top = mix(in.alpha, in.phase, in.uv.x * 0.5 + 0.5) * 2.0 - 1.0;
+    float aa = fwidth(in.uv.y) * 1.2;
+    float a = (1.0 - smoothstep(top - aa, top + aa, in.uv.y)) * opacity;
+    float edge = smoothstep(top - aa * 4.0, top - aa, in.uv.y); // thin rim for contrast on white windows
+    float3 col = mix(mix(low, high, in.uv.y * 0.5 + 0.5), rim, edge * 0.6);
+    return float4(col * a, a);
+}
+
 fragment float4 particleFragment(VOut in [[stage_in]], constant Uniforms &u [[buffer(0)]]) {
-    switch (u.mode) {
-        case 1: return rain(in);
+    switch (in.kind) {
+        case kRain: return rain(in);
+        case kSnowDrift: return drift(in, float3(0.80, 0.86, 0.95), float3(1.0), float3(0.68, 0.75, 0.87), 1.0);
+        case kWaterFilm: return drift(in, float3(0.12, 0.18, 0.26), float3(0.70, 0.80, 0.92), float3(0.95, 0.98, 1.0), 0.55);
         default: return snow(in);
     }
 }

@@ -55,10 +55,14 @@ final class MetalContext {
 @MainActor
 final class MetalRenderer: NSObject, MTKViewDelegate {
     static let maxParticles = 10_000
+    /// Weather particles + debris + one instance per drift bin.
+    static let maxInstances = 16_384
     static let maxPixels: CGFloat = 1920 * 1080
     private static let framesInFlight = 3
 
     let particles: ParticleSystem
+    /// The display this renderer covers, in AppKit global coordinates.
+    let screenFrame: CGRect
     private let context = MetalContext.shared
     // Ring of instance buffers so the CPU never writes into a buffer the GPU is still reading.
     private let buffers: [MTLBuffer]
@@ -67,9 +71,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private let startTime = CACurrentMediaTime()
     private var lastTime = CACurrentMediaTime()
 
-    init(size: CGSize) {
-        particles = ParticleSystem(bounds: [Float(size.width), Float(size.height)])
-        let length = MemoryLayout<Instance>.stride * Self.maxParticles
+    init(screenFrame: CGRect) {
+        self.screenFrame = screenFrame
+        particles = ParticleSystem(bounds: [Float(screenFrame.width), Float(screenFrame.height)])
+        let length = MemoryLayout<Instance>.stride * Self.maxInstances
         buffers = (0..<Self.framesInFlight).map { _ in
             MetalContext.shared.device.makeBuffer(length: length, options: .storageModeShared)!
         }
@@ -92,8 +97,11 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         particles.bounds = [Float(view.bounds.width), Float(view.bounds.height)]
         let area = particles.bounds.x * particles.bounds.y / (1440 * 900)
         let target = Int(Float(settings.mode.baseParticles) * Float(settings.intensity) * area)
-        particles.update(dt: dt, mode: settings.mode,
-                         target: min(max(target, 1), Self.maxParticles), wind: Float(settings.wind))
+        let mouse = NSEvent.mouseLocation
+        particles.update(dt: dt, mode: settings.mode, target: min(max(target, 1), Self.maxParticles),
+                         wind: Float(settings.wind),
+                         cursor: [Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY)],
+                         screen: screenFrame, accumulate: settings.accumulation, melting: settings.melting)
 
         inFlight.wait()
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
@@ -105,8 +113,8 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
         bufferIndex = (bufferIndex + 1) % Self.framesInFlight
         let buffer = buffers[bufferIndex]
-        let count = particles.write(into: buffer.contents().bindMemory(to: Instance.self, capacity: Self.maxParticles),
-                                    capacity: Self.maxParticles)
+        let count = particles.write(into: buffer.contents().bindMemory(to: Instance.self, capacity: Self.maxInstances),
+                                    capacity: Self.maxInstances)
         var uniforms = Uniforms(viewSize: particles.bounds, time: Float(now - startTime),
                                 mode: particles.mode.shaderID)
 

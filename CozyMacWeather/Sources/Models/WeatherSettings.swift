@@ -26,6 +26,10 @@ final class WeatherSettings {
     /// -1 (left) … 1 (right).
     var wind: Double { didSet { save(wind, "wind") } }
     var maxPerformance: Bool { didSet { save(maxPerformance, "maxPerformance") } }
+    /// Snow settles on windows / Dock / screen bottom and rain collects on window tops.
+    var accumulation: Bool { didSet { save(accumulation, "accumulation") } }
+    /// Drifts slowly melt so they never grow over the screen.
+    var melting: Bool { didSet { save(melting, "melting") } }
     /// User pause (hotkey / popover). Not persisted — the app always starts running.
     var isPaused = false
 
@@ -36,6 +40,8 @@ final class WeatherSettings {
         intensity = d.object(forKey: "intensity") as? Double ?? 0.5
         wind = d.object(forKey: "wind") as? Double ?? 0.15
         maxPerformance = d.bool(forKey: "maxPerformance")
+        accumulation = d.object(forKey: "accumulation") as? Bool ?? true
+        melting = d.object(forKey: "melting") as? Bool ?? true
     }
 
     private func save(_ value: Any, _ key: String) {
