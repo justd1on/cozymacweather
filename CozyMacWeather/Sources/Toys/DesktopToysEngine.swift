@@ -1,7 +1,7 @@
 import AppKit
 import simd
 
-enum ToyRequest { case tree, cableCar }
+enum ToyRequest { case tree, cableCar, snowplow }
 
 /// Interactive toys for one display: snowballs & snowmen, the mini snowplow, Christmas trees and the notch cable car.
 /// Toys rest on the same surfaces snow settles on, so they ride along with windows and fall when the support goes away.
@@ -262,8 +262,7 @@ final class DesktopToysEngine {
             let visible = floor.snow.indices.filter { floor.visible[$0] }
             let mean = visible.reduce(0) { $0 + floor.snow[$1] } / Float(max(visible.count, 1))
             if mean > 16 {
-                let direction: Float = Bool.random() ? 1 : -1
-                plow = Plow(x: direction > 0 ? -60 : bounds.x + 60, direction: direction)
+                startPlow()
             } else {
                 plowCooldown = 1 // re-check once a second
             }
@@ -289,7 +288,13 @@ final class DesktopToysEngine {
         }
     }
 
-    // MARK: Requests: Christmas tree & cable car
+    private func startPlow() {
+        guard plow == nil else { return }
+        let direction: Float = Bool.random() ? 1 : -1
+        plow = Plow(x: direction > 0 ? -60 : bounds.x + 60, direction: direction)
+    }
+
+    // MARK: Requests: Christmas tree, cable car & snowplow
 
     private func handleRequests(now: CFTimeInterval) {
         guard let (request, time) = Self.requests.first else { return }
@@ -307,6 +312,8 @@ final class DesktopToysEngine {
         guard let surface = bins.surfaces[target] else { return }
 
         switch request {
+        case .snowplow:
+            startPlow()
         case .tree:
             let trees = toys.filter { $0.kind == .tree }
             if trees.count >= Self.maxTrees, let oldest = trees.first { toys.removeAll { $0.id == oldest.id } }

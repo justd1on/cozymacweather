@@ -37,24 +37,20 @@ struct MenuBarView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
+            .frame(maxWidth: .infinity)
 
             toys
 
             LabeledSlider(title: "Intensity", systemImage: "dial.medium", value: $settings.intensity, range: 0.1...1)
             LabeledSlider(title: "Wind", systemImage: "wind", value: $settings.wind, range: -1...1)
 
-            HStack(spacing: 16) {
-                Toggle("Accumulate", isOn: $settings.accumulation)
-                Toggle("Melt", isOn: $settings.melting).disabled(!settings.accumulation)
-                Toggle("Xmas Frame", isOn: $settings.christmasFrame)
-                Spacer(minLength: 0)
+            VStack(spacing: 6) {
+                SwitchRow(title: "Snow piles up on windows & Dock", systemImage: "square.stack.3d.up.fill", isOn: $settings.accumulation)
+                SwitchRow(title: "Drifts slowly melt", systemImage: "drop.fill", isOn: $settings.melting)
+                    .disabled(!settings.accumulation)
+                SwitchRow(title: "Christmas frame", systemImage: "gift.fill", isOn: $settings.christmasFrame)
+                SwitchRow(title: "Max performance (60/120 FPS)", systemImage: "speedometer", isOn: $settings.maxPerformance)
             }
-            .toggleStyle(.switch)
-            .controlSize(.small)
-
-            Toggle("Max Performance (60/120 FPS)", isOn: $settings.maxPerformance)
-                .toggleStyle(.switch)
-                .controlSize(.small)
 
             if settings.isLowPower {
                 Label("Low Power Mode: 20 FPS, half the particles", systemImage: "battery.25percent")
@@ -103,14 +99,15 @@ struct MenuBarView: View {
 
     private var toys: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack {
+            HStack(spacing: 4) {
                 Text("Desktop Toys").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 if !license.isPro { Image(systemName: "lock.fill").font(.system(size: 9)).foregroundStyle(.secondary) }
-                Spacer()
-                Button { DesktopToysEngine.request(.tree) } label: { Label("Tree", systemImage: "tree.fill") }
-                Button { DesktopToysEngine.request(.cableCar) } label: { Label("Cable Car", systemImage: "cablecar.fill") }
             }
-            .controlSize(.small)
+            HStack(spacing: 6) {
+                toyButton("Tree", "tree.fill", .tree)
+                toyButton("Cable Car", "cablecar.fill", .cableCar)
+                toyButton("Snowplow", "truck.pickup.side.fill", .snowplow)
+            }
             .disabled(!license.isPro)
             Text(license.isPro
                  ? "Drag along the bottom drift to roll a snowball, stack three for a snowman, throw one to knock it down. A snowplow clears deep drifts."
@@ -119,6 +116,17 @@ struct MenuBarView: View {
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+
+    private func toyButton(_ title: String, _ systemImage: String, _ request: ToyRequest) -> some View {
+        Button { DesktopToysEngine.request(request) } label: {
+            VStack(spacing: 3) {
+                Image(systemName: systemImage).font(.system(size: 15))
+                Text(title).font(.system(size: 10, weight: .medium))
+            }
+            .frame(maxWidth: .infinity, minHeight: 40)
+        }
+        .buttonStyle(.bordered)
     }
 
     private var unlock: some View {
@@ -152,8 +160,9 @@ struct MenuBarView: View {
     }
 
     private var footer: some View {
+        VStack(alignment: .leading, spacing: 8) {
+        Text("⌃⌥⌘W opens this window · ⌃⌥⌘L pauses the weather").font(.caption).foregroundStyle(.secondary)
         HStack {
-            Text("⌃⌥⌘L pauses").font(.caption).foregroundStyle(.secondary)
             #if DEBUG
             Toggle("Pro (debug)", isOn: Binding(get: { license.isPro }, set: { license.debugOverride = $0 }))
                 .toggleStyle(.switch)
@@ -169,6 +178,7 @@ struct MenuBarView: View {
                     .help("Remove the license from this Mac")
             }
             Button("Quit") { NSApp.terminate(nil) }.controlSize(.small)
+        }
         }
     }
 
@@ -207,6 +217,20 @@ private struct ModeTile: View {
         }
         .buttonStyle(.plain)
         .help(locked ? "\(mode.title) — Pro" : mode.title)
+    }
+}
+
+private struct SwitchRow: View {
+    let title: String
+    let systemImage: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        HStack {
+            Label(title, systemImage: systemImage).font(.callout)
+            Spacer()
+            Toggle(title, isOn: $isOn).labelsHidden().toggleStyle(.switch).controlSize(.small)
+        }
     }
 }
 
