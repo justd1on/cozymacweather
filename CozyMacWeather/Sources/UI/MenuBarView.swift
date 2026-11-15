@@ -27,7 +27,8 @@ struct MenuBarView: View {
             HStack(spacing: 16) {
                 Toggle("Accumulate", isOn: $settings.accumulation)
                 Toggle("Melt", isOn: $settings.melting).disabled(!settings.accumulation)
-                Spacer()
+                Toggle("Xmas Frame", isOn: $settings.christmasFrame)
+                Spacer(minLength: 0)
             }
             .toggleStyle(.switch)
             .controlSize(.small)

@@ -30,6 +30,8 @@ final class WeatherSettings {
     var accumulation: Bool { didSet { save(accumulation, "accumulation") } }
     /// Drifts slowly melt so they never grow over the screen.
     var melting: Bool { didSet { save(melting, "melting") } }
+    /// Festive garland with twinkling lights around every display.
+    var christmasFrame: Bool { didSet { save(christmasFrame, "christmasFrame") } }
     /// User pause (hotkey / popover). Not persisted — the app always starts running.
     var isPaused = false
 
@@ -42,6 +44,7 @@ final class WeatherSettings {
         maxPerformance = d.bool(forKey: "maxPerformance")
         accumulation = d.object(forKey: "accumulation") as? Bool ?? true
         melting = d.object(forKey: "melting") as? Bool ?? true
+        christmasFrame = d.object(forKey: "christmasFrame") as? Bool ?? true
     }
 
     private func save(_ value: Any, _ key: String) {

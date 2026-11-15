@@ -55,7 +55,7 @@ struct Surface {
             guard collectsWater else { return false }
             water[i] = min(water[i] + 0.3, 2.5)
         } else {
-            let amount = size * 0.09
+            let amount = size * 0.25
             snow[i] += amount * 0.5
             if i > 0 { snow[i - 1] += amount * 0.25 }
             if i + 1 < snow.count { snow[i + 1] += amount * 0.25 }

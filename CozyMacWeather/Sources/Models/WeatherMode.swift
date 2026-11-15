@@ -28,7 +28,7 @@ enum WeatherMode: String, CaseIterable, Identifiable, Codable {
     /// Particle count at full intensity on a 1440×900 pt display.
     var baseParticles: Int {
         switch self {
-        case .snow: 2500
+        case .snow: 5000
         case .rain: 3000
         case .blossom, .leaves: 400
         case .fireflies: 150
