@@ -8,8 +8,9 @@ let package = Package(
         .executableTarget(
             name: "CozyMacWeather",
             path: "Sources",
-            // Shipped as source and compiled at runtime, so CLI builds never depend on a metallib.
-            resources: [.copy("Renderer/Shaders.metal")]
+            // Shaders ship as source and compile at runtime, so CLI builds never depend on a metallib.
+            // Sprites are cut from assets/raw/ by scripts/slice_assets.py.
+            resources: [.copy("Renderer/Shaders.metal"), .copy("Resources/Sprites")]
         )
     ]
 )

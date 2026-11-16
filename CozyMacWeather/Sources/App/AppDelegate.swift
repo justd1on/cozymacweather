@@ -23,11 +23,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = host
         popover.behavior = .transient
 
+        statusItem.button?.image = AppResource.image("Sprites/app/MenuBarIcon.png", points: 18, template: true)
+            ?? NSImage(systemSymbolName: "cloud.snow.fill", accessibilityDescription: nil)
+        statusItem.button?.setAccessibilityLabel("CozyMacWeather")
         track { [weak self] in
-            let paused = WeatherSettings.shared.isPaused
-            self?.statusItem.button?.image = NSImage(
-                systemSymbolName: paused ? "cloud.snow" : "cloud.snow.fill",
-                accessibilityDescription: "CozyMacWeather")
+            self?.statusItem.button?.appearsDisabled = WeatherSettings.shared.isPaused // dimmed while paused
         }
         registerHotKeys()
         observeSystem()

@@ -12,6 +12,8 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/CozyMacWeather "$APP/Contents/MacOS/"
 cp Support/Info.plist "$APP/Contents/"
+cp Support/AppIcon.icns "$APP/Contents/Resources/"
+cp -R Sources/Resources/Sprites "$APP/Contents/Resources/"
 
 # Precompile shaders when the Metal toolchain is installed; otherwise ship the source (compiled at launch).
 if xcrun -sdk macosx metal -c Sources/Renderer/Shaders.metal -o build/Shaders.air 2>/dev/null \
