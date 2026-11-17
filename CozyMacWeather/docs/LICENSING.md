@@ -1,15 +1,20 @@
 # Licensing & Pro activation
 
-Snow (with accumulation, plowing and window shake) and the Christmas frame are free. Pro ($10 one-time) unlocks the
-other 7 weather modes and the desktop toys.
+The **Rain** theme is free. **CozyMacWeather Unlimited** ($1 for the first month, then $5/month) unlocks the
+Christmas theme (snow, desktop toys, Christmas frame, Santa) and every theme released later. In code, `isPro` means
+Unlimited. Every launch on the free tier shows the Unlimited offer (`UpgradeView`).
+
+> The checkout URL is a placeholder and the payment provider is not wired up yet. Until the subscription backend
+> exists (brief v2, phase 7), activation still uses the offline signed keys below; a subscription will need a
+> periodic server check so that cancelling actually re-locks the app.
 
 ## How a purchase unlocks Pro
 
-1. The popover's **Unlock All Effects — $10** button opens `https://cozymacweather.com/buy`
-   (`LicenseManager.checkoutURL`), which should redirect to Stripe Checkout.
+1. The **Unlock Unlimited** buttons open `https://cozymacweather.com/buy`
+   (`LicenseManager.checkoutURL`), which should redirect to the checkout.
 2. After payment, the Stripe success page (or webhook) signs the order id and shows the buyer:
    - a button linking to `cozymacweather://activate?key=<license>`, which unlocks Pro instantly, and
-   - the license key itself, for manual entry in the popover ("Already purchased? Enter your license key").
+   - the license key itself, for manual entry in Theme Studio → Settings → License.
 3. The app verifies the signature **offline** with the embedded public key, so it never needs a network call.
 
 ## Key format
@@ -50,6 +55,6 @@ Only issue a key after Stripe confirms the payment (`checkout.session.completed`
 
 ## Development
 
-- `#if DEBUG` builds show a **Pro (debug)** switch in the popover footer (overrides the real license, persisted).
+- `#if DEBUG` builds show an **Unlimited (debug)** switch in Theme Studio → Settings (overrides the real license, persisted).
 - The URL scheme only works from the packaged app: `scripts/build-app.sh`, then `open build/CozyMacWeather.app`.
 - Reset: `defaults delete com.cozymacweather.app licenseKey`.

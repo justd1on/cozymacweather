@@ -1,5 +1,7 @@
 import Foundation
 
+/// Particle effects the renderer knows. Themes (see Theme.swift) pick one; the modes no theme uses yet
+/// (blossom, leaves, fireflies, meteors, fog, dandelions) stay ready for the themes still being designed.
 enum WeatherMode: String, CaseIterable, Identifiable, Codable {
     case snow, rain, blossom, leaves, fireflies, meteors, fog, dandelions
 
@@ -18,9 +20,6 @@ enum WeatherMode: String, CaseIterable, Identifiable, Codable {
         case .dandelions: "wind"
         }
     }
-
-    /// Snow is the free tier; everything else requires Pro.
-    var isPro: Bool { self != .snow }
 
     /// Index passed to the fragment shader's mode switch.
     var shaderID: UInt32 { UInt32(Self.allCases.firstIndex(of: self)!) }

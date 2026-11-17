@@ -8,8 +8,8 @@ enum CozyMacWeatherApp {
     static func main() {
         let app = NSApplication.shared
         #if DEBUG
-        if let i = CommandLine.arguments.firstIndex(of: "--snapshot-dashboard"), i + 1 < CommandLine.arguments.count {
-            snapshotDashboard(to: CommandLine.arguments[i + 1], pro: CommandLine.arguments.contains("--pro"))
+        if let i = CommandLine.arguments.firstIndex(of: "--snapshot"), i + 1 < CommandLine.arguments.count {
+            snapshot(to: CommandLine.arguments[i + 1], pro: CommandLine.arguments.contains("--pro"))
             return
         }
         #endif
@@ -23,30 +23,45 @@ enum CozyMacWeatherApp {
 #if DEBUG
 import SwiftUI
 
-/// Dev aid: renders the dashboard (light + dark) to a PNG without showing anything on screen.
+/// Dev aid: renders Theme Studio pages and the upgrade prompt to PNGs in `dir` without showing anything on screen.
 @MainActor
-private func snapshotDashboard(to path: String, pro: Bool) {
+private func snapshot(to dir: String, pro: Bool) {
     let license = LicenseManager.shared
     let previous = license.debugOverride
     license.debugOverride = pro
     defer { license.debugOverride = previous }
 
-    let images = [NSAppearance.Name.aqua, .darkAqua].map { name -> NSBitmapImageRep in
-        let view = NSHostingView(rootView: MenuBarView().background(Color(nsColor: .windowBackgroundColor)))
-        view.appearance = NSAppearance(named: name)
-        view.frame = CGRect(origin: .zero, size: view.fittingSize)
-        view.layoutSubtreeIfNeeded()
-        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-        view.cacheDisplay(in: view.bounds, to: rep)
-        return rep
+    func render<V: View>(_ view: V, size: CGSize, appearance: NSAppearance.Name, to name: String) {
+        // A real window far off every display (borderless, so AppKit never pulls it back on screen):
+        // AppKit-backed lists, forms and sliders only draw once their window is ordered in.
+        let window = NSWindow(contentRect: CGRect(origin: CGPoint(x: -30000, y: -30000), size: size),
+                              styleMask: [.borderless], backing: .buffered, defer: false)
+        window.appearance = NSAppearance(named: appearance)
+        let host = NSHostingView(rootView: view)
+        host.frame = CGRect(origin: .zero, size: size)
+        window.contentView = host
+        window.orderFrontRegardless()
+        host.layoutSubtreeIfNeeded()
+        RunLoop.main.run(until: Date().addingTimeInterval(1.2)) // let lists, forms and transitions settle
+        // The window server's copy of our own window (no Screen Recording permission needed for own windows).
+        // Looked up dynamically because the API is deprecated, and this is only a dev aid.
+        typealias Capture = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        if let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "CGWindowListCreateImage"), // RTLD_DEFAULT
+           let image = unsafeBitCast(symbol, to: Capture.self)(.null, 1 << 3, UInt32(window.windowNumber), 1 << 0 | 1 << 3)?
+            .takeRetainedValue() { // including window, ignore framing, best resolution
+            try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                .write(to: URL(fileURLWithPath: dir).appendingPathComponent(name))
+        }
+        window.close()
     }
-    let size = CGSize(width: images.map(\.size.width).reduce(0, +) + 20, height: images.map(\.size.height).max()!)
-    let combined = NSImage(size: size, flipped: false) { _ in
-        var x: CGFloat = 0
-        for rep in images { rep.draw(in: CGRect(x: x, y: size.height - rep.size.height, width: rep.size.width, height: rep.size.height)); x += rep.size.width + 20 }
-        return true
+
+    let studio = CGSize(width: 900, height: 640)
+    for (page, name) in [(StudioPage.theme(.rain), "rain"), (.theme(.christmas), "christmas"), (.theme(.theme3), "theme3"), (.settings, "settings")] {
+        StudioNavigation.shared.page = page
+        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            render(ThemeStudioView(), size: studio, appearance: appearance, to: "studio-\(name)-\(suffix).png")
+        }
     }
-    let tiff = combined.tiffRepresentation!
-    try? NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+    render(UpgradeView(time: 7.3), size: UpgradeView.size, appearance: .darkAqua, to: "upgrade.png")
 }
 #endif

@@ -155,6 +155,11 @@ Do not dump everything into a single monolithic file at once. Execute the projec
 - **Rendering:** sprites will be drawn by the existing Metal instanced renderer from a texture atlas rather
   than a SpriteKit scene — one draw call per display keeps CPU/GPU overhead minimal.
 
-# Open decisions
-- Free tier: **Snow** (current build, SPEC.md #8) vs **Rain** (this brief).
-- Price model: **$10 one-time via Stripe** (current build) vs **$1 → $5/month via Lemon Squeezy** (this brief).
+# Decisions (product owner, 2026-11-17)
+- Free tier is the **Rain** theme only. Everything else is shown in Theme Studio with a lock.
+- **Unlimited: $1 for the first month, then $5/month.** The checkout link is a placeholder for now.
+- An upgrade prompt with artwork (the themes marching past, "Get the Unlimited version for only $1 a month",
+  the $5/month terms in small print) opens at **every launch** on the free tier.
+- Only **Rain** and **Christmas** themes exist; Theme Studio has **10 empty "Coming Soon" slots** (Theme 3–12)
+  to be designed later.
+- The whole app is in **English**.

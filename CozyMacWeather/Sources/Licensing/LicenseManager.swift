@@ -2,7 +2,8 @@ import AppKit
 import CryptoKit
 import Observation
 
-/// Freemium state. Snow is free; everything else needs Pro.
+/// Freemium state. The Rain theme is free; everything else needs CozyMacWeather Unlimited
+/// ($1 for the first month, then $5/month). `isPro` means Unlimited.
 ///
 /// Licenses are Ed25519-signed keys (`CMW1-<base64url order id>.<base64url signature>`) verified offline against the
 /// public key below, so activation never needs a server round-trip and the checkout backend stays fully decoupled:
@@ -11,8 +12,10 @@ import Observation
 final class LicenseManager {
     static let shared = LicenseManager()
 
-    /// Hosted page that redirects to Stripe Checkout; its success page links to `cozymacweather://activate?key=…`.
+    /// Checkout page. Placeholder until the payment provider is set up; its success page should link to
+    /// `cozymacweather://activate?key=…`.
     static let checkoutURL = URL(string: "https://cozymacweather.com/buy")!
+    static let priceTerms = "$1 for your first month, then $5/month. Cancel anytime."
     private static let publicKey = "8SJEKGPCR9WG5JG/LcpTBfKgmaP41MxcDMQfCdJRS2k="
     private static let storageKey = "licenseKey"
 

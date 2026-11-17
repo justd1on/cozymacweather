@@ -19,7 +19,7 @@ enum OverlayLayer: String, CaseIterable, Identifiable {
 final class WeatherSettings {
     static let shared = WeatherSettings()
 
-    var mode: WeatherMode { didSet { save(mode.rawValue, "mode") } }
+    var theme: Theme { didSet { save(theme.rawValue, "theme") } }
     var layer: OverlayLayer { didSet { save(layer.rawValue, "layer") } }
     /// 0…1, scales particle count (0 = only user-drawn clouds snow).
     var intensity: Double { didSet { save(intensity, "intensity") } }
@@ -41,12 +41,17 @@ final class WeatherSettings {
     /// Low Power Mode: 20 FPS and half the particles.
     var isLowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
 
-    /// The mode actually rendered: Pro modes fall back to Snow without a license.
-    var effectiveMode: WeatherMode { mode.isPro && !LicenseManager.shared.isPro ? .snow : mode }
+    /// The theme actually shown: locked or unfinished themes fall back to the free Rain theme.
+    var effectiveTheme: Theme {
+        theme.isAvailable && (theme.isFree || LicenseManager.shared.isPro) ? theme : .rain
+    }
+    var effectiveMode: WeatherMode { effectiveTheme.weather ?? .rain }
+    /// Christmas extras (desktop toys, the frame) are live.
+    var isChristmas: Bool { effectiveTheme == .christmas }
 
     private init() {
         let d = UserDefaults.standard
-        mode = WeatherMode(rawValue: d.string(forKey: "mode") ?? "") ?? .snow
+        theme = Theme(rawValue: d.string(forKey: "theme") ?? "") ?? .rain
         layer = OverlayLayer(rawValue: d.string(forKey: "layer") ?? "") ?? .behind
         intensity = d.object(forKey: "intensity") as? Double ?? 0.5
         wind = d.object(forKey: "wind") as? Double ?? 0.15

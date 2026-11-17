@@ -5,8 +5,8 @@ import SwiftUI
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var statusItem: NSStatusItem!
-    private let popover = NSPopover()
     private var dashboard: NSWindow?
+    private var upgrade: NSWindow?
     private var overlays: OverlayWindowManager!
     private var hotKeys: [EventHotKeyRef?] = []
 
@@ -16,12 +16,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.autosaveName = "CozyMacWeather"
         statusItem.button?.target = self
-        statusItem.button?.action = #selector(togglePopover)
-
-        let host = NSHostingController(rootView: MenuBarView())
-        host.sizingOptions = .preferredContentSize
-        popover.contentViewController = host
-        popover.behavior = .transient
+        statusItem.button?.action = #selector(statusItemClicked)
 
         statusItem.button?.image = AppResource.image("Sprites/app/MenuBarIcon.png", points: 18, template: true)
             ?? NSImage(systemSymbolName: "cloud.snow.fill", accessibilityDescription: nil)
@@ -29,11 +24,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         track { [weak self] in
             self?.statusItem.button?.appearsDisabled = WeatherSettings.shared.isPaused // dimmed while paused
         }
+        track { [weak self] in
+            if LicenseManager.shared.isPro { self?.upgrade?.close() } // unlocked: the offer has done its job
+        }
         registerHotKeys()
         observeSystem()
 
-        // The menu bar icon can be hidden behind the notch on a crowded menu bar, so always greet with the dashboard.
+        // The menu bar icon can be hidden behind the notch on a crowded menu bar, so always greet with Theme Studio,
+        // and on the free tier put the Unlimited offer in front of it.
         showDashboard()
+        if !LicenseManager.shared.isPro { showUpgrade() }
     }
 
     /// Launching the app again (Finder, Spotlight, Launchpad) while it already runs brings the dashboard back.
@@ -72,30 +72,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    // MARK: Popover & dashboard
+    // MARK: Windows
 
-    @objc private func togglePopover() {
-        if popover.isShown {
-            popover.performClose(nil)
-        } else if let button = statusItem.button {
-            NSApp.activate()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        }
+    @objc private func statusItemClicked() { toggleDashboard() }
+
+    /// Theme Studio, the app's main window.
+    func showDashboard() {
+        let window = dashboard ?? {
+            let window = NSWindow(contentViewController: NSHostingController(rootView: ThemeStudioView()))
+            window.title = "Theme Studio"
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
+            window.setContentSize(NSSize(width: 900, height: 640))
+            window.contentMinSize = NSSize(width: 760, height: 520)
+            window.isReleasedWhenClosed = false
+            window.collectionBehavior = [.moveToActiveSpace]
+            window.setFrameAutosaveName("ThemeStudio")
+            if !window.setFrameUsingName("ThemeStudio") { window.center() }
+            dashboard = window
+            return window
+        }()
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
     }
 
-    /// The same controls as the popover, in a normal window that doesn't depend on the menu bar icon being visible.
-    func showDashboard() {
-        popover.performClose(nil)
-        let window = dashboard ?? {
-            let host = NSHostingController(rootView: MenuBarView())
-            host.sizingOptions = .preferredContentSize
-            let window = NSWindow(contentViewController: host)
-            window.title = "CozyMacWeather"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+    /// The Unlimited offer shown at every launch on the free tier.
+    func showUpgrade() {
+        let window = upgrade ?? {
+            let view = UpgradeView(
+                onUnlock: { LicenseManager.shared.openCheckout() },
+                onContinue: { [weak self] in self?.upgrade?.close() },
+                onHaveKey: { [weak self] in
+                    self?.upgrade?.close()
+                    StudioNavigation.shared.page = .settings
+                    self?.showDashboard()
+                })
+            let window = NSWindow(contentRect: CGRect(origin: .zero, size: UpgradeView.size),
+                                  styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+            window.contentViewController = NSHostingController(rootView: view)
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.title = "CozyMacWeather Unlimited"
+            window.isMovableByWindowBackground = true
+            window.appearance = NSAppearance(named: .darkAqua)
+            window.backgroundColor = NSColor(red: 0.05, green: 0.07, blue: 0.16, alpha: 1)
             window.isReleasedWhenClosed = false
             window.collectionBehavior = [.moveToActiveSpace]
             window.center()
-            dashboard = window
+            upgrade = window
             return window
         }()
         NSApp.activate()

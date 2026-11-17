@@ -134,7 +134,7 @@ final class OverlayWindowManager {
 
     private func applySettings() {
         let s = WeatherSettings.shared
-        let (level, maxPerformance, showFrame, lowPower) = (s.layer.windowLevel, s.maxPerformance, s.christmasFrame, s.isLowPower)
+        let (level, maxPerformance, showFrame, lowPower) = (s.layer.windowLevel, s.maxPerformance, s.christmasFrame && s.isChristmas, s.isLowPower)
         let paused = s.isPaused || s.isSystemPaused
         let drawing = s.isDrawingCloud
         WindowTracker.shared.isActive = !paused

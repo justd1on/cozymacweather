@@ -83,7 +83,7 @@ final class DesktopToysEngine {
 
     /// The overlay only takes mouse events while this is true, so everything else stays click-through.
     func wantsMouse(at p: SIMD2<Float>) -> Bool {
-        guard LicenseManager.shared.isPro else { return false }
+        guard WeatherSettings.shared.isChristmas else { return false }
         return isDrawing || grab != nil || clouds.contains { $0.contains(p) } || toys.contains { $0.contains(p) }
             || rollableSurface(at: p) != nil
     }
@@ -187,7 +187,7 @@ final class DesktopToysEngine {
     // MARK: Simulation
 
     func update(dt: Float, now: CFTimeInterval, cursor: SIMD2<Float>) {
-        guard LicenseManager.shared.isPro else { // toys are a Pro feature
+        guard WeatherSettings.shared.isChristmas else { // toys belong to the Christmas theme (Unlimited)
             if !toys.isEmpty || !clouds.isEmpty || plow != nil || cable != nil || grab != nil {
                 (toys, clouds, plow, cable, grab) = ([], [], nil, nil, nil)
             }
