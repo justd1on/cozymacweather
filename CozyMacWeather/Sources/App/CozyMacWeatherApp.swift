@@ -23,7 +23,7 @@ enum CozyMacWeatherApp {
 #if DEBUG
 import SwiftUI
 
-/// Dev aid: renders Theme Studio pages and the upgrade prompt to PNGs in `dir` without showing anything on screen.
+/// Dev aid: renders the dashboard, settings, Theme Studio and the upgrade prompt to PNGs in `dir`, off screen.
 @MainActor
 private func snapshot(to dir: String, pro: Bool) {
     let license = LicenseManager.shared
@@ -55,12 +55,14 @@ private func snapshot(to dir: String, pro: Bool) {
         window.close()
     }
 
-    let studio = CGSize(width: 900, height: 640)
-    for (page, name) in [(StudioPage.theme(.rain), "rain"), (.theme(.christmas), "christmas"), (.theme(.theme3), "theme3"), (.settings, "settings")] {
-        StudioNavigation.shared.page = page
-        for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
-            render(ThemeStudioView(), size: studio, appearance: appearance, to: "studio-\(name)-\(suffix).png")
-        }
+    for (appearance, suffix) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+        render(DashboardView(), size: CGSize(width: 1000, height: 700), appearance: appearance, to: "dashboard-\(suffix).png")
+        render(SettingsView(), size: CGSize(width: 520, height: 620), appearance: appearance, to: "settings-\(suffix).png")
+    }
+    for theme in [Theme.rain, .christmas] {
+        let model = StudioModel(theme: theme)
+        if theme == .christmas, let item = theme.decorationItems.first { model.add(item) }
+        render(StudioView(model: model), size: CGSize(width: 1200, height: 780), appearance: .darkAqua, to: "studio-\(theme.rawValue).png")
     }
     render(UpgradeView(time: 7.3), size: UpgradeView.size, appearance: .darkAqua, to: "upgrade.png")
 }

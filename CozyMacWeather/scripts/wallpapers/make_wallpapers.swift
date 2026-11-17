@@ -1,0 +1,722 @@
+// Draws the bundled theme wallpapers in the sprites' cartoon style (thick dark outlines, flat colours, glowing lights).
+//
+//   swiftc -O scripts/wallpapers/make_wallpapers.swift -o build/make_wallpapers && build/make_wallpapers
+//
+// Writes Sources/Resources/Wallpapers/{christmas,rain}.jpg at 3840x2400 (16:10). Everything is designed in a
+// 1600x1000 space with y pointing down; the menu bar covers the top ~3% and the Dock the bottom ~6%, so the
+// focal points sit in between. These are placeholders until hand-made wallpapers replace them.
+import AppKit
+import CoreGraphics
+
+let pixelSize = CGSize(width: 3840, height: 2400)
+let sRGB = CGColorSpace(name: CGColorSpace.sRGB)!
+
+func rgb(_ r: Double, _ g: Double, _ b: Double, _ a: Double = 1) -> CGColor { CGColor(colorSpace: sRGB, components: [r, g, b, a])! }
+let ink = rgb(0.11, 0.09, 0.17)
+
+/// Deterministic random numbers, so every run draws the same picture.
+struct RNG {
+    var state: UInt64
+    mutating func next() -> Double {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var z = state
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return Double(z ^ (z >> 31)) / Double(UInt64.max)
+    }
+    mutating func r(_ a: Double, _ b: Double) -> CGFloat { CGFloat(a + (b - a) * next()) }
+    mutating func chance(_ p: Double) -> Bool { next() < p }
+}
+
+func quad(_ a: CGPoint, _ c: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint {
+    let u = 1 - t
+    return CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)
+}
+
+func mix(_ a: CGPoint, _ b: CGPoint, _ t: CGFloat) -> CGPoint { CGPoint(x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t) }
+
+final class Canvas {
+    let ctx: CGContext
+
+    init() {
+        ctx = CGContext(data: nil, width: Int(pixelSize.width), height: Int(pixelSize.height), bitsPerComponent: 8,
+                        bytesPerRow: 0, space: sRGB, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let s = pixelSize.height / 1000
+        ctx.translateBy(x: 0, y: pixelSize.height)
+        ctx.scaleBy(x: s, y: -s)
+        ctx.setLineJoin(.round)
+        ctx.setLineCap(.round)
+        ctx.interpolationQuality = .high
+    }
+
+    func fill(_ p: CGPath, _ c: CGColor) { ctx.addPath(p); ctx.setFillColor(c); ctx.fillPath() }
+
+    func stroke(_ p: CGPath, _ c: CGColor = ink, _ width: CGFloat = 3.2) {
+        ctx.addPath(p); ctx.setStrokeColor(c); ctx.setLineWidth(width); ctx.strokePath()
+    }
+
+    /// Flat fill with the sprites' dark outline.
+    func shape(_ p: CGPath, _ c: CGColor, outline: CGFloat = 3.2) { fill(p, c); stroke(p, ink, outline) }
+
+    func gradient(_ clip: CGPath?, _ stops: [(CGFloat, CGColor)], from: CGPoint, to: CGPoint) {
+        ctx.saveGState()
+        if let clip { ctx.addPath(clip); ctx.clip() }
+        let g = CGGradient(colorsSpace: sRGB, colors: stops.map(\.1) as CFArray, locations: stops.map(\.0))!
+        ctx.drawLinearGradient(g, start: from, end: to, options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+        ctx.restoreGState()
+    }
+
+    /// Soft light: a radial fade from `alpha` to nothing.
+    func glow(_ c: CGPoint, _ radius: CGFloat, _ color: (Double, Double, Double), _ alpha: Double) {
+        let g = CGGradient(colorsSpace: sRGB, colors: [rgb(color.0, color.1, color.2, alpha), rgb(color.0, color.1, color.2, alpha * 0.35),
+                                                       rgb(color.0, color.1, color.2, 0)] as CFArray, locations: [0, 0.35, 1])!
+        ctx.drawRadialGradient(g, startCenter: c, startRadius: 0, endCenter: c, endRadius: radius, options: [])
+    }
+
+    /// Draws inside `clip` only.
+    func inside(_ clip: CGPath, _ body: () -> Void) {
+        ctx.saveGState(); ctx.addPath(clip); ctx.clip(); body(); ctx.restoreGState()
+    }
+
+    func save(_ name: String, to folder: URL) {
+        let image = ctx.makeImage()!
+        let data = NSBitmapImageRep(cgImage: image).representation(using: .jpeg, properties: [.compressionFactor: 0.86])!
+        try! data.write(to: folder.appendingPathComponent(name))
+        print("wrote \(name) (\(data.count / 1024) KB)")
+    }
+}
+
+func ellipse(_ c: CGPoint, _ rx: CGFloat, _ ry: CGFloat) -> CGPath {
+    CGPath(ellipseIn: CGRect(x: c.x - rx, y: c.y - ry, width: 2 * rx, height: 2 * ry), transform: nil)
+}
+
+func polygon(_ points: [CGPoint]) -> CGPath {
+    let p = CGMutablePath(); p.addLines(between: points); p.closeSubpath(); return p
+}
+
+/// Hanging catenary-like curve between two points.
+func swag(_ a: CGPoint, _ b: CGPoint, sag: CGFloat, steps: Int = 40) -> [CGPoint] {
+    (0...steps).map { i in
+        let t = CGFloat(i) / CGFloat(steps)
+        let p = mix(a, b, t)
+        return CGPoint(x: p.x, y: p.y + sag * 4 * t * (1 - t))
+    }
+}
+
+// MARK: - Shared pieces
+
+extension Canvas {
+    func stars(_ rng: inout RNG, count: Int, maxY: CGFloat) {
+        for _ in 0..<count {
+            let p = CGPoint(x: rng.r(0, 1600), y: rng.r(0, Double(maxY)) * rng.r(0.4, 1))
+            let r = rng.r(0.6, 1.8)
+            fill(ellipse(p, r, r), rgb(1, 0.97, 0.88, Double(rng.r(0.4, 0.95))))
+        }
+        for _ in 0..<14 { // a few four-point sparkles
+            let c = CGPoint(x: rng.r(40, 1560), y: rng.r(30, Double(maxY) * 0.8)), s = rng.r(5, 10)
+            glow(c, s * 3, (1, 0.95, 0.8), 0.3)
+            let p = CGMutablePath()
+            p.move(to: CGPoint(x: c.x, y: c.y - s))
+            for q in [CGPoint(x: c.x + s, y: c.y), CGPoint(x: c.x, y: c.y + s), CGPoint(x: c.x - s, y: c.y), CGPoint(x: c.x, y: c.y - s)] {
+                p.addQuadCurve(to: q, control: c)
+            }
+            fill(p, rgb(1, 0.97, 0.85))
+        }
+    }
+
+    /// String of glowing bulbs hanging between two points.
+    func lights(from a: CGPoint, to b: CGPoint, sag: CGFloat, spacing: CGFloat = 17, _ rng: inout RNG) {
+        let points = swag(a, b, sag: sag)
+        let wire = CGMutablePath(); wire.addLines(between: points)
+        stroke(wire, rgb(0.08, 0.16, 0.12), 2)
+        let colors: [(Double, Double, Double)] = [(1, 0.3, 0.28), (1, 0.82, 0.3), (0.35, 0.9, 0.45), (0.4, 0.65, 1), (1, 0.5, 0.82)]
+        var travelled: CGFloat = 0, next: CGFloat = spacing / 2, k = Int(rng.r(0, 5))
+        for (p, q) in zip(points, points.dropFirst()) {
+            let d = hypot(q.x - p.x, q.y - p.y)
+            while next <= travelled + d {
+                let pos = mix(p, q, (next - travelled) / d), c = colors[k % colors.count]
+                let bulb = CGPoint(x: pos.x, y: pos.y + 5)
+                glow(bulb, 16, c, 0.55)
+                shape(ellipse(bulb, 3.2, 4.4), rgb(c.0, c.1, c.2), outline: 1.4)
+                fill(ellipse(CGPoint(x: bulb.x - 1, y: bulb.y - 1.5), 1, 1.4), rgb(1, 1, 1, 0.8))
+                next += spacing; k += 1
+            }
+            travelled += d
+        }
+    }
+
+    /// Thick snow lying on top of a sloped edge, with rounded drips hanging off it.
+    func snowCap(left: CGPoint, apex: CGPoint, right: CGPoint, depth: CGFloat, _ rng: inout RNG) {
+        let p = CGMutablePath()
+        let l = mix(apex, left, depth), r = mix(apex, right, depth)
+        p.move(to: CGPoint(x: apex.x, y: apex.y - 5))
+        p.addLine(to: CGPoint(x: l.x - 5, y: l.y + 2))
+        let bumps = max(3, Int(hypot(r.x - l.x, r.y - l.y) / 22))
+        for i in 1...bumps {
+            let t = CGFloat(i) / CGFloat(bumps)
+            let q = mix(CGPoint(x: l.x - 5, y: l.y + 2), CGPoint(x: r.x + 5, y: r.y + 2), t)
+            let control = mix(CGPoint(x: l.x - 5, y: l.y + 2), CGPoint(x: r.x + 5, y: r.y + 2), t - 0.5 / CGFloat(bumps))
+            p.addQuadCurve(to: q, control: CGPoint(x: control.x, y: control.y + rng.r(8, 20)))
+        }
+        p.closeSubpath()
+        shape(p, rgb(0.97, 0.98, 1))
+        inside(p) { // blue shading along the underside
+            stroke(p, rgb(0.72, 0.8, 0.94), 7)
+        }
+        stroke(p, ink, 3)
+    }
+
+    /// Fluffy pine with snow on every tier.
+    func pine(_ x: CGFloat, base: CGFloat, height: CGFloat, color: (Double, Double, Double), _ rng: inout RNG) {
+        shape(polygon([CGPoint(x: x - height * 0.035, y: base), CGPoint(x: x - height * 0.035, y: base - height * 0.14),
+                       CGPoint(x: x + height * 0.035, y: base - height * 0.14), CGPoint(x: x + height * 0.035, y: base)]),
+              rgb(0.42, 0.26, 0.18))
+        let tiers = 4
+        for i in 0..<tiers {
+            let t = CGFloat(i) / CGFloat(tiers)
+            let bottom = base - height * 0.1 - height * 0.24 * CGFloat(i)
+            let half = height * (0.36 - 0.075 * CGFloat(i))
+            let apex = CGPoint(x: x, y: bottom - height * (0.42 - t * 0.12))
+            let left = CGPoint(x: x - half, y: bottom), right = CGPoint(x: x + half, y: bottom)
+            let p = CGMutablePath()
+            p.move(to: apex)
+            p.addQuadCurve(to: left, control: CGPoint(x: x - half * 0.35, y: bottom - (bottom - apex.y) * 0.35))
+            let scallops = 4
+            for k in 1...scallops {
+                let q = mix(left, right, CGFloat(k) / CGFloat(scallops))
+                let c = mix(left, right, (CGFloat(k) - 0.5) / CGFloat(scallops))
+                p.addQuadCurve(to: q, control: CGPoint(x: c.x, y: c.y + 12))
+            }
+            p.addQuadCurve(to: apex, control: CGPoint(x: x + half * 0.35, y: bottom - (bottom - apex.y) * 0.35))
+            fill(p, rgb(color.0, color.1, color.2))
+            inside(p) { // darker right half
+                fill(CGPath(rect: CGRect(x: x + half * 0.1, y: apex.y, width: half, height: bottom - apex.y + 20), transform: nil),
+                     rgb(0, 0.05, 0.05, 0.18))
+            }
+            stroke(p)
+            snowCap(left: left, apex: apex, right: right, depth: 0.45, &rng)
+        }
+    }
+}
+
+// MARK: - Christmas: a snowy fairy-tale town
+
+struct House {
+    var x: CGFloat, base: CGFloat, width: CGFloat, height: CGFloat
+    var bend: CGFloat, roof: CGFloat, wall: (Double, Double, Double), roofColor: (Double, Double, Double)
+    var front: Bool
+}
+
+extension Canvas {
+    func house(_ h: House, _ rng: inout RNG, lit: (Double, Double, Double) = (1, 0.8, 0.38)) {
+        let bl = CGPoint(x: h.x - h.width / 2, y: h.base), br = CGPoint(x: h.x + h.width / 2, y: h.base)
+        let tl = CGPoint(x: h.x - h.width / 2 + h.bend, y: h.base - h.height)
+        let tr = CGPoint(x: h.x + h.width / 2 + h.bend, y: h.base - h.height)
+        let bow = h.width * 0.06
+        let body = CGMutablePath()
+        body.move(to: bl)
+        body.addLine(to: br)
+        body.addQuadCurve(to: tr, control: CGPoint(x: (br.x + tr.x) / 2 + bow, y: (br.y + tr.y) / 2))
+        body.addLine(to: tl)
+        body.addQuadCurve(to: bl, control: CGPoint(x: (bl.x + tl.x) / 2 - bow, y: (bl.y + tl.y) / 2))
+        body.closeSubpath()
+        let wall = rgb(h.wall.0, h.wall.1, h.wall.2)
+        fill(body, wall)
+        inside(body) {
+            gradient(nil, [(0, rgb(1, 1, 1, 0.16)), (1, rgb(0, 0, 0.1, 0.12))], from: CGPoint(x: 0, y: tl.y), to: CGPoint(x: 0, y: h.base))
+            fill(CGPath(rect: CGRect(x: h.x + h.width * 0.22 + h.bend * 0.5, y: tl.y - 10, width: h.width, height: h.height + 20),
+                        transform: nil), rgb(0.05, 0, 0.15, 0.13))
+        }
+        stroke(body)
+
+        // Windows follow the bend of the walls.
+        func shifted(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x + h.bend * (h.base - y) / h.height, y: y) }
+        let rows = max(1, Int((h.height - (h.front ? 70 : 40)) / 62))
+        let columns = h.width > 120 ? 2 : 1
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let cx = h.x + (columns == 1 ? 0 : (column == 0 ? -h.width * 0.22 : h.width * 0.22))
+                let cy = h.base - h.height + 38 + CGFloat(row) * 62
+                let c = shifted(cx, cy)
+                let size = CGSize(width: min(26, h.width * 0.24), height: 32)
+                let rect = CGRect(x: c.x - size.width / 2, y: c.y - size.height / 2, width: size.width, height: size.height)
+                let window = CGPath(roundedRect: rect, cornerWidth: size.width / 2, cornerHeight: size.width / 2, transform: nil)
+                if rng.chance(0.85) {
+                    glow(c, 46, lit, 0.45)
+                    fill(window, rgb(lit.0, lit.1, lit.2))
+                    inside(window) { glow(CGPoint(x: c.x, y: c.y + 8), 22, (1, 0.97, 0.75), 0.9) }
+                } else {
+                    fill(window, rgb(0.2, 0.22, 0.42))
+                }
+                stroke(window, ink, 3)
+                let bars = CGMutablePath()
+                bars.move(to: CGPoint(x: rect.midX, y: rect.minY + 3)); bars.addLine(to: CGPoint(x: rect.midX, y: rect.maxY))
+                bars.move(to: CGPoint(x: rect.minX, y: rect.midY + 3)); bars.addLine(to: CGPoint(x: rect.maxX, y: rect.midY + 3))
+                stroke(bars, ink, 2.2)
+                shape(CGPath(roundedRect: CGRect(x: rect.minX - 4, y: rect.maxY - 2, width: rect.width + 8, height: 6),
+                             cornerWidth: 3, cornerHeight: 3, transform: nil), rgb(0.97, 0.98, 1), outline: 2)
+            }
+        }
+
+        if h.front { // arched door with a wreath
+            let door = CGRect(x: h.x - 15, y: h.base - 50, width: 30, height: 50)
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: door.minX, y: door.maxY))
+            path.addLine(to: CGPoint(x: door.minX, y: door.minY + 15))
+            path.addArc(center: CGPoint(x: door.midX, y: door.minY + 15), radius: 15, startAngle: .pi, endAngle: 0, clockwise: false)
+            path.addLine(to: CGPoint(x: door.maxX, y: door.maxY))
+            shape(path, rgb(0.45, 0.25, 0.17))
+            fill(ellipse(CGPoint(x: door.maxX - 7, y: door.midY + 6), 2, 2), rgb(1, 0.8, 0.3))
+            let wreath = ellipse(CGPoint(x: door.midX, y: door.minY + 18), 9, 9)
+            stroke(wreath, ink, 8); stroke(wreath, rgb(0.15, 0.5, 0.28), 5)
+            fill(ellipse(CGPoint(x: door.midX, y: door.minY + 27), 3.5, 2.5), rgb(0.9, 0.15, 0.2))
+        }
+
+        // Tall whimsical roof with a curled tip.
+        let overhang: CGFloat = 14
+        let left = CGPoint(x: tl.x - overhang, y: tl.y + 4), right = CGPoint(x: tr.x + overhang, y: tr.y + 4)
+        let apex = CGPoint(x: (tl.x + tr.x) / 2 + h.bend * 0.8 + rng.r(-10, 10), y: tl.y - h.roof)
+        let roof = CGMutablePath()
+        roof.move(to: left)
+        roof.addQuadCurve(to: apex, control: CGPoint(x: (left.x + apex.x) / 2 + 8, y: (left.y + apex.y) / 2 + 14))
+        roof.addQuadCurve(to: right, control: CGPoint(x: (right.x + apex.x) / 2 - 8, y: (right.y + apex.y) / 2 + 14))
+        roof.closeSubpath()
+
+        if rng.chance(0.7) { // chimney with a curl of smoke, behind the roof
+            let cx = mix(apex, right, 0.55).x - 6, top = mix(apex, right, 0.4).y - 8
+            let chimney = CGRect(x: cx - 9, y: top, width: 18, height: mix(apex, right, 0.62).y - top)
+            shape(CGPath(rect: chimney, transform: nil), rgb(0.62, 0.3, 0.24))
+            shape(CGPath(roundedRect: CGRect(x: chimney.minX - 3, y: top - 6, width: 24, height: 9), cornerWidth: 4,
+                         cornerHeight: 4, transform: nil), rgb(0.97, 0.98, 1), outline: 2.4)
+            let smoke = CGMutablePath()
+            smoke.move(to: CGPoint(x: cx, y: top - 10))
+            smoke.addCurve(to: CGPoint(x: cx + 10, y: top - 60), control1: CGPoint(x: cx - 22, y: top - 26),
+                           control2: CGPoint(x: cx + 30, y: top - 38))
+            smoke.addCurve(to: CGPoint(x: cx - 4, y: top - 100), control1: CGPoint(x: cx - 10, y: top - 76),
+                           control2: CGPoint(x: cx + 16, y: top - 92))
+            stroke(smoke, rgb(0.85, 0.87, 0.97, 0.55), 7)
+        }
+        shape(roof, rgb(h.roofColor.0, h.roofColor.1, h.roofColor.2))
+        snowCap(left: left, apex: apex, right: right, depth: rng.r(0.55, 0.75), &rng)
+        // curl at the tip
+        let curl = CGMutablePath()
+        curl.move(to: CGPoint(x: apex.x, y: apex.y - 3))
+        curl.addCurve(to: CGPoint(x: apex.x + 13, y: apex.y - 14), control1: CGPoint(x: apex.x - 2, y: apex.y - 16),
+                      control2: CGPoint(x: apex.x + 14, y: apex.y - 24))
+        stroke(curl, ink, 6); stroke(curl, rgb(0.97, 0.98, 1), 3)
+
+        // snow heaped against the wall
+        let drift = CGMutablePath()
+        drift.move(to: CGPoint(x: bl.x - 12, y: h.base + 4))
+        drift.addQuadCurve(to: CGPoint(x: h.x, y: h.base - 4), control: CGPoint(x: bl.x + 10, y: h.base - 18))
+        drift.addQuadCurve(to: CGPoint(x: br.x + 12, y: h.base + 4), control: CGPoint(x: br.x - 10, y: h.base - 16))
+        drift.closeSubpath()
+        shape(drift, rgb(0.95, 0.97, 1), outline: 2.6)
+    }
+
+    func christmasTree(_ x: CGFloat, base: CGFloat, height: CGFloat, _ rng: inout RNG) {
+        glow(CGPoint(x: x, y: base - height * 0.45), height * 0.75, (1, 0.75, 0.4), 0.22)
+        pine(x, base: base, height: height, color: (0.16, 0.5, 0.3), &rng)
+        // golden garland swoops
+        for i in 0..<3 {
+            let y = base - height * (0.3 + 0.2 * CGFloat(i)), half = height * (0.27 - 0.06 * CGFloat(i))
+            let points = swag(CGPoint(x: x - half, y: y - 12), CGPoint(x: x + half, y: y - 22), sag: 26)
+            let path = CGMutablePath(); path.addLines(between: points)
+            stroke(path, ink, 6); stroke(path, rgb(1, 0.82, 0.3), 3.4)
+        }
+        // baubles
+        let colors: [(Double, Double, Double)] = [(0.95, 0.2, 0.25), (0.3, 0.55, 1), (1, 0.8, 0.25), (0.85, 0.35, 0.9), (1, 1, 1)]
+        for i in 0..<22 {
+            let t = rng.r(0.12, 0.85), y = base - height * t
+            let half = height * 0.34 * (1 - t) * 0.95
+            let p = CGPoint(x: x + rng.r(-1, 1) * half, y: y), c = colors[i % colors.count]
+            glow(p, 18, c, 0.5)
+            shape(ellipse(p, 6, 6), rgb(c.0, c.1, c.2), outline: 2)
+            fill(ellipse(CGPoint(x: p.x - 2, y: p.y - 2), 1.8, 1.8), rgb(1, 1, 1, 0.85))
+        }
+        // star
+        let top = CGPoint(x: x, y: base - height * 1.15 + 6) // the top tier's apex
+        glow(top, 90, (1, 0.85, 0.4), 0.6)
+        let star = polygon((0..<10).map { i -> CGPoint in
+            let a = -CGFloat.pi / 2 + CGFloat(i) * .pi / 5, r: CGFloat = i % 2 == 0 ? 26 : 11
+            return CGPoint(x: top.x + cos(a) * r, y: top.y + sin(a) * r)
+        })
+        shape(star, rgb(1, 0.84, 0.3))
+        // presents under the tree
+        let gifts: [(CGFloat, CGFloat, (Double, Double, Double))] = [(-70, 34, (0.85, 0.2, 0.25)), (-30, 26, (0.2, 0.5, 0.85)),
+                                                                     (40, 30, (0.95, 0.75, 0.25)), (78, 22, (0.4, 0.75, 0.45))]
+        for (dx, s, c) in gifts {
+            let box = CGRect(x: x + dx - s / 2, y: base - s + 4, width: s, height: s - 2)
+            shape(CGPath(rect: box, transform: nil), rgb(c.0, c.1, c.2), outline: 2.6)
+            fill(CGPath(rect: CGRect(x: box.midX - 3, y: box.minY, width: 6, height: box.height), transform: nil), rgb(1, 0.95, 0.8))
+            stroke(CGPath(rect: box, transform: nil), ink, 2.6)
+        }
+    }
+
+    func lampPost(_ x: CGFloat, base: CGFloat, height: CGFloat = 130, light: (Double, Double, Double) = (1, 0.8, 0.4), haze: Double = 0.5) {
+        let top = base - height
+        glow(CGPoint(x: x, y: top + 10), 110, light, haze)
+        let post = CGMutablePath()
+        post.move(to: CGPoint(x: x, y: base)); post.addLine(to: CGPoint(x: x, y: top + 26))
+        stroke(post, ink, 9); stroke(post, rgb(0.2, 0.22, 0.32), 5)
+        let lamp = polygon([CGPoint(x: x - 12, y: top), CGPoint(x: x + 12, y: top), CGPoint(x: x + 9, y: top + 26), CGPoint(x: x - 9, y: top + 26)])
+        shape(lamp, rgb(light.0, light.1, light.2), outline: 3)
+        glow(CGPoint(x: x, y: top + 13), 20, (1, 0.97, 0.8), 0.9)
+        shape(polygon([CGPoint(x: x - 17, y: top + 1), CGPoint(x: x, y: top - 14), CGPoint(x: x + 17, y: top + 1)]), rgb(0.2, 0.22, 0.32), outline: 3)
+        shape(ellipse(CGPoint(x: x, y: top - 15), 4, 4), rgb(0.2, 0.22, 0.32), outline: 2)
+    }
+}
+
+func christmas(_ folder: URL) {
+    let c = Canvas()
+    var rng = RNG(state: 2025)
+    let full = CGRect(x: 0, y: 0, width: 1600, height: 1000)
+
+    // twilight sky
+    c.gradient(nil, [(0, rgb(0.05, 0.07, 0.2)), (0.38, rgb(0.15, 0.17, 0.42)), (0.62, rgb(0.38, 0.33, 0.62)),
+                     (0.78, rgb(0.78, 0.58, 0.7))], from: .zero, to: CGPoint(x: 0, y: 1000))
+    c.stars(&rng, count: 260, maxY: 520)
+    // moon
+    let moon = CGPoint(x: 1270, y: 200)
+    c.glow(moon, 300, (0.85, 0.85, 1), 0.28)
+    c.shape(ellipse(moon, 68, 68), rgb(0.99, 0.96, 0.86), outline: 3)
+    for (dx, dy, r) in [(-20.0, -14.0, 13.0), (18, 16, 9), (24, -22, 6), (-8, 28, 7)] {
+        c.fill(ellipse(CGPoint(x: moon.x + dx, y: moon.y + dy), r, r), rgb(0.92, 0.88, 0.78))
+    }
+
+    // far snowy hills with a sleepy village
+    let far = CGMutablePath()
+    far.move(to: CGPoint(x: 0, y: 610))
+    far.addCurve(to: CGPoint(x: 560, y: 590), control1: CGPoint(x: 180, y: 540), control2: CGPoint(x: 380, y: 560))
+    far.addCurve(to: CGPoint(x: 1100, y: 600), control1: CGPoint(x: 760, y: 620), control2: CGPoint(x: 900, y: 540))
+    far.addCurve(to: CGPoint(x: 1600, y: 580), control1: CGPoint(x: 1300, y: 650), control2: CGPoint(x: 1450, y: 540))
+    far.addLine(to: CGPoint(x: 1600, y: 1000)); far.addLine(to: CGPoint(x: 0, y: 1000)); far.closeSubpath()
+    c.fill(far, rgb(0.62, 0.62, 0.86))
+    c.stroke(far, rgb(0.42, 0.42, 0.68), 2.4)
+    for i in 0..<34 { // tiny far houses with lit windows
+        let x = rng.r(30, 1570), y = 600 + rng.r(-6, 22) + CGFloat(i % 3) * 6
+        let w = rng.r(10, 18), h = rng.r(10, 20)
+        c.fill(CGPath(rect: CGRect(x: x, y: y - h, width: w, height: h), transform: nil), rgb(0.4, 0.4, 0.66))
+        c.fill(polygon([CGPoint(x: x - 2, y: y - h), CGPoint(x: x + w / 2, y: y - h - 9), CGPoint(x: x + w + 2, y: y - h)]),
+               rgb(0.9, 0.92, 1))
+        if rng.chance(0.75) { c.glow(CGPoint(x: x + w / 2, y: y - h / 2), 9, (1, 0.8, 0.4), 0.8) }
+    }
+
+    let mid = CGMutablePath()
+    mid.move(to: CGPoint(x: 0, y: 700))
+    mid.addCurve(to: CGPoint(x: 800, y: 690), control1: CGPoint(x: 250, y: 640), control2: CGPoint(x: 560, y: 720))
+    mid.addCurve(to: CGPoint(x: 1600, y: 680), control1: CGPoint(x: 1040, y: 660), control2: CGPoint(x: 1340, y: 720))
+    mid.addLine(to: CGPoint(x: 1600, y: 1000)); mid.addLine(to: CGPoint(x: 0, y: 1000)); mid.closeSubpath()
+    c.fill(mid, rgb(0.82, 0.85, 0.97))
+    c.stroke(mid, rgb(0.55, 0.58, 0.8), 2.6)
+
+    // back row of the town
+    let wallColors: [(Double, Double, Double)] = [(0.86, 0.36, 0.36), (0.3, 0.62, 0.64), (0.92, 0.72, 0.34), (0.9, 0.56, 0.66),
+                                                  (0.56, 0.8, 0.64), (0.6, 0.48, 0.78), (0.94, 0.58, 0.32)]
+    let roofColors: [(Double, Double, Double)] = [(0.28, 0.3, 0.55), (0.55, 0.18, 0.24), (0.18, 0.42, 0.36), (0.42, 0.24, 0.5)]
+    func row(_ xs: [CGFloat], base: CGFloat, scale: CGFloat, front: Bool) {
+        for x in xs {
+            let wall = wallColors[Int(rng.r(0, Double(wallColors.count) - 0.01))]
+            let roof = roofColors[Int(rng.r(0, Double(roofColors.count) - 0.01))]
+            let dim = front ? 1.0 : 0.82
+            c.house(House(x: x, base: base + rng.r(-8, 8), width: rng.r(90, 150) * scale, height: rng.r(150, 260) * scale,
+                          bend: rng.r(-22, 22) * scale, roof: rng.r(70, 130) * scale,
+                          wall: (wall.0 * dim, wall.1 * dim, wall.2 * dim + (1 - dim) * 0.3), roofColor: roof, front: front), &rng)
+        }
+    }
+    row([90, 250, 400, 540, 1060, 1200, 1350, 1510], base: 760, scale: 0.78, front: false)
+
+    // string lights across the square, from the rooftops to the tree
+    let treeTop = CGPoint(x: 800, y: 380)
+    for (a, sag) in [(CGPoint(x: 470, y: 560), 50.0), (CGPoint(x: 1130, y: 555), 50), (CGPoint(x: 300, y: 600), 90), (CGPoint(x: 1300, y: 600), 90)] {
+        c.lights(from: a, to: CGPoint(x: treeTop.x + (a.x < 800 ? -6 : 6), y: treeTop.y + 40), sag: CGFloat(sag), &rng)
+    }
+
+    c.christmasTree(800, base: 845, height: 470, &rng)
+
+    // front row
+    row([130, 330, 520], base: 860, scale: 1.0, front: true)
+    row([1080, 1270, 1470], base: 860, scale: 1.0, front: true)
+    c.lights(from: CGPoint(x: 170, y: 640), to: CGPoint(x: 520, y: 650), sag: 40, &rng)
+    c.lights(from: CGPoint(x: 1080, y: 650), to: CGPoint(x: 1430, y: 640), sag: 40, &rng)
+
+    // snowy square in front
+    let ground = CGMutablePath()
+    ground.move(to: CGPoint(x: 0, y: 880))
+    ground.addCurve(to: CGPoint(x: 800, y: 858), control1: CGPoint(x: 260, y: 850), control2: CGPoint(x: 560, y: 870))
+    ground.addCurve(to: CGPoint(x: 1600, y: 880), control1: CGPoint(x: 1040, y: 846), control2: CGPoint(x: 1340, y: 870))
+    ground.addLine(to: CGPoint(x: 1600, y: 1000)); ground.addLine(to: CGPoint(x: 0, y: 1000)); ground.closeSubpath()
+    c.gradient(ground, [(0, rgb(0.97, 0.98, 1)), (1, rgb(0.78, 0.84, 0.96))], from: CGPoint(x: 0, y: 860), to: CGPoint(x: 0, y: 1000))
+    c.inside(ground) {
+        for _ in 0..<10 { c.fill(ellipse(CGPoint(x: rng.r(0, 1600), y: rng.r(900, 990)), rng.r(80, 200), rng.r(10, 22)), rgb(0.7, 0.78, 0.94, 0.35)) }
+        c.glow(CGPoint(x: 800, y: 880), 260, (1, 0.8, 0.45), 0.25)
+    }
+    c.stroke(ground, rgb(0.55, 0.62, 0.84), 3)
+
+    for x in [640, 960, 250, 1350] as [CGFloat] { c.lampPost(x, base: 900 + (x == 250 || x == 1350 ? 20 : 0)) }
+    c.pine(40, base: 1060, height: 560, color: (0.1, 0.36, 0.26), &rng)
+    c.pine(1575, base: 1050, height: 520, color: (0.1, 0.36, 0.26), &rng)
+
+    // a few big soft flakes
+    for _ in 0..<110 {
+        let p = CGPoint(x: rng.r(0, 1600), y: rng.r(30, 980)), r = rng.r(1.5, 4)
+        c.fill(ellipse(p, r, r), rgb(1, 1, 1, Double(rng.r(0.5, 0.9))))
+    }
+    _ = full
+    c.save("christmas.jpg", to: folder)
+}
+
+// MARK: - Rain: a harbour town on a rainy evening
+
+extension Canvas {
+    func cloud(_ x: CGFloat, _ y: CGFloat, width: CGFloat, color: (Double, Double, Double), _ rng: inout RNG) {
+        let p = CGMutablePath()
+        let puffs = Int(width / 60) + 2
+        var cx = x
+        for _ in 0..<puffs {
+            let r = rng.r(32, 58) * width / 300
+            p.addEllipse(in: CGRect(x: cx - r, y: y - r * rng.r(0.9, 1.4), width: 2 * r, height: 2 * r))
+            cx += width / CGFloat(puffs)
+        }
+        p.addRoundedRect(in: CGRect(x: x - 20, y: y - 20, width: width + 20, height: 40), cornerWidth: 20, cornerHeight: 20)
+        fill(p, rgb(color.0, color.1, color.2))
+        inside(p) { gradient(nil, [(0, rgb(1, 1, 1, 0.14)), (1, rgb(0, 0, 0.1, 0.12))], from: CGPoint(x: 0, y: y - 70), to: CGPoint(x: 0, y: y + 20)) }
+    }
+
+    func harbourHouse(_ x: CGFloat, base: CGFloat, width: CGFloat, height: CGFloat, wall: (Double, Double, Double),
+                      _ rng: inout RNG, reflections: inout [(CGPoint, (Double, Double, Double))]) {
+        let body = CGPath(rect: CGRect(x: x - width / 2, y: base - height, width: width, height: height), transform: nil)
+        fill(body, rgb(wall.0, wall.1, wall.2))
+        inside(body) {
+            fill(CGPath(rect: CGRect(x: x + width * 0.2, y: base - height, width: width, height: height), transform: nil), rgb(0, 0, 0.12, 0.14))
+            gradient(nil, [(0, rgb(1, 1, 1, 0.1)), (1, rgb(0, 0.02, 0.1, 0.2))], from: CGPoint(x: 0, y: base - height), to: CGPoint(x: 0, y: base))
+        }
+        stroke(body)
+        // stepped / pointed gable roof, wet and shiny
+        let apex = CGPoint(x: x, y: base - height - width * 0.55)
+        let roof = polygon([CGPoint(x: x - width / 2 - 8, y: base - height + 3), apex, CGPoint(x: x + width / 2 + 8, y: base - height + 3)])
+        shape(roof, rgb(0.2, 0.24, 0.32))
+        let shine = CGMutablePath()
+        shine.move(to: mix(apex, CGPoint(x: x - width / 2, y: base - height), 0.2))
+        shine.addLine(to: mix(apex, CGPoint(x: x - width / 2, y: base - height), 0.75))
+        stroke(shine, rgb(0.7, 0.8, 0.95, 0.5), 2.4)
+        // attic window
+        let attic = ellipse(CGPoint(x: x, y: base - height - width * 0.2), width * 0.08, width * 0.08)
+        shape(attic, rgb(1, 0.78, 0.4), outline: 2.4)
+
+        let rows = max(1, Int((height - 30) / 48)), columns = width > 90 ? 3 : 2
+        for row in 0..<rows {
+            for col in 0..<columns {
+                let cx = x - width / 2 + width * (CGFloat(col) + 0.5) / CGFloat(columns)
+                let cy = base - height + 28 + CGFloat(row) * 48
+                let rect = CGRect(x: cx - 8, y: cy - 12, width: 16, height: 24)
+                let win = CGPath(rect: rect, transform: nil)
+                if rng.chance(0.6) {
+                    let warm: (Double, Double, Double) = rng.chance(0.3) ? (1, 0.68, 0.35) : (1, 0.83, 0.48)
+                    glow(CGPoint(x: cx, y: cy), 34, warm, 0.45)
+                    fill(win, rgb(warm.0, warm.1, warm.2))
+                    reflections.append((CGPoint(x: cx, y: cy), warm))
+                } else {
+                    fill(win, rgb(0.17, 0.21, 0.3))
+                }
+                stroke(win, ink, 2.6)
+                let bar = CGMutablePath(); bar.move(to: CGPoint(x: cx, y: rect.minY)); bar.addLine(to: CGPoint(x: cx, y: rect.maxY))
+                stroke(bar, ink, 1.8)
+            }
+        }
+    }
+
+    func boat(_ x: CGFloat, _ y: CGFloat, _ color: (Double, Double, Double)) {
+        let hull = CGMutablePath()
+        hull.move(to: CGPoint(x: x - 50, y: y - 12))
+        hull.addLine(to: CGPoint(x: x + 54, y: y - 14))
+        hull.addQuadCurve(to: CGPoint(x: x + 30, y: y + 8), control: CGPoint(x: x + 48, y: y + 6))
+        hull.addLine(to: CGPoint(x: x - 36, y: y + 8))
+        hull.closeSubpath()
+        let mast = CGMutablePath(); mast.move(to: CGPoint(x: x - 2, y: y - 12)); mast.addLine(to: CGPoint(x: x - 2, y: y - 110))
+        stroke(mast, ink, 4)
+        shape(polygon([CGPoint(x: x + 2, y: y - 104), CGPoint(x: x + 2, y: y - 22), CGPoint(x: x + 44, y: y - 24)]), rgb(0.92, 0.9, 0.82), outline: 2.6)
+        shape(hull, rgb(color.0, color.1, color.2))
+        let stripe = CGMutablePath(); stripe.move(to: CGPoint(x: x - 46, y: y - 5)); stripe.addLine(to: CGPoint(x: x + 50, y: y - 7))
+        stroke(stripe, rgb(0.96, 0.94, 0.86), 3)
+        glow(CGPoint(x: x - 2, y: y - 112), 16, (1, 0.85, 0.5), 0.8)
+    }
+
+    /// Wobbly warm streak of light on wet ground or water.
+    func reflection(_ x: CGFloat, top: CGFloat, length: CGFloat, color: (Double, Double, Double), alpha: Double, _ rng: inout RNG) {
+        var y = top
+        while y < top + length {
+            let fade = 1 - (y - top) / length, w = rng.r(4, 12) * fade + 2
+            let dash = CGPath(roundedRect: CGRect(x: x - w / 2 + rng.r(-3, 3), y: y, width: w, height: rng.r(2, 4)),
+                              cornerWidth: 1.5, cornerHeight: 1.5, transform: nil)
+            fill(dash, rgb(color.0, color.1, color.2, alpha * Double(fade)))
+            y += rng.r(5, 9)
+        }
+    }
+}
+
+func rain(_ folder: URL) {
+    let c = Canvas()
+    var rng = RNG(state: 7)
+
+    // evening sky with the last warm light at the horizon
+    c.gradient(nil, [(0, rgb(0.13, 0.18, 0.27)), (0.35, rgb(0.24, 0.32, 0.43)), (0.55, rgb(0.48, 0.5, 0.58)),
+                     (0.63, rgb(0.86, 0.62, 0.48))], from: .zero, to: CGPoint(x: 0, y: 1000))
+    for (y, color, n) in [(150.0, (0.2, 0.26, 0.36), 6), (260, (0.27, 0.34, 0.45), 6), (370, (0.38, 0.43, 0.53), 5)] {
+        for i in 0..<n {
+            c.cloud(CGFloat(i) * 1700 / CGFloat(n) - 120 + rng.r(-40, 40), CGFloat(y) + rng.r(-25, 25), width: rng.r(260, 420),
+                    color: color, &rng)
+        }
+    }
+
+    // sea
+    let horizon: CGFloat = 610
+    let sea = CGPath(rect: CGRect(x: 0, y: horizon, width: 1600, height: 220), transform: nil)
+    c.gradient(sea, [(0, rgb(0.42, 0.45, 0.52)), (0.15, rgb(0.22, 0.32, 0.4)), (1, rgb(0.1, 0.17, 0.24))],
+               from: CGPoint(x: 0, y: horizon), to: CGPoint(x: 0, y: 830))
+    c.inside(sea) { c.glow(CGPoint(x: 800, y: horizon), 500, (0.95, 0.65, 0.45), 0.25) }
+
+    // headland with a lighthouse sweeping its beam across the rain
+    let cliff = CGMutablePath()
+    cliff.move(to: CGPoint(x: 1180, y: horizon + 2))
+    cliff.addCurve(to: CGPoint(x: 1380, y: 520), control1: CGPoint(x: 1250, y: 580), control2: CGPoint(x: 1300, y: 525))
+    cliff.addCurve(to: CGPoint(x: 1600, y: 500), control1: CGPoint(x: 1450, y: 515), control2: CGPoint(x: 1530, y: 490))
+    cliff.addLine(to: CGPoint(x: 1600, y: horizon + 2)); cliff.closeSubpath()
+    c.shape(cliff, rgb(0.2, 0.25, 0.32))
+    let lamp = CGPoint(x: 1420, y: 400)
+    let beam = polygon([lamp, CGPoint(x: 700, y: 300), CGPoint(x: 720, y: 420)])
+    c.gradient(beam, [(0, rgb(1, 0.92, 0.65, 0.42)), (1, rgb(1, 0.92, 0.65, 0))], from: lamp, to: CGPoint(x: 700, y: 360))
+    let tower = polygon([CGPoint(x: lamp.x - 22, y: 522), CGPoint(x: lamp.x - 14, y: lamp.y + 16), CGPoint(x: lamp.x + 14, y: lamp.y + 16),
+                         CGPoint(x: lamp.x + 22, y: 522)])
+    c.fill(tower, rgb(0.95, 0.94, 0.9))
+    c.inside(tower) {
+        for k in 0..<3 { c.fill(CGPath(rect: CGRect(x: lamp.x - 30, y: lamp.y + 36 + CGFloat(k) * 34, width: 60, height: 16), transform: nil), rgb(0.82, 0.25, 0.25)) }
+    }
+    c.stroke(tower)
+    c.glow(lamp, 90, (1, 0.9, 0.6), 0.8)
+    c.shape(CGPath(rect: CGRect(x: lamp.x - 13, y: lamp.y - 6, width: 26, height: 22), transform: nil), rgb(1, 0.9, 0.55), outline: 2.6)
+    c.shape(polygon([CGPoint(x: lamp.x - 18, y: lamp.y - 6), CGPoint(x: lamp.x, y: lamp.y - 26), CGPoint(x: lamp.x + 18, y: lamp.y - 6)]),
+            rgb(0.55, 0.15, 0.18), outline: 2.6)
+
+    // waterfront houses
+    var lights: [(CGPoint, (Double, Double, Double))] = []
+    let walls: [(Double, Double, Double)] = [(0.88, 0.68, 0.32), (0.32, 0.58, 0.6), (0.72, 0.3, 0.26), (0.9, 0.86, 0.74),
+                                             (0.52, 0.66, 0.5), (0.85, 0.5, 0.42), (0.42, 0.5, 0.7)]
+    var x: CGFloat = 40
+    var i = 0
+    while x < 1120 {
+        let w = rng.r(70, 110), h = rng.r(150, 240)
+        c.harbourHouse(x + w / 2, base: 740, width: w, height: h, wall: walls[i % walls.count], &rng, reflections: &lights)
+        x += w + rng.r(-6, 4); i += 1
+    }
+
+    // quay wall, then reflections and boats on the water
+    let quay = CGPath(rect: CGRect(x: -10, y: 738, width: 1210, height: 26), transform: nil)
+    c.shape(quay, rgb(0.36, 0.38, 0.44))
+    c.inside(quay) {
+        for k in 0..<30 { c.stroke(CGPath(rect: CGRect(x: CGFloat(k) * 42, y: 738, width: 42, height: 13), transform: nil), rgb(0.2, 0.22, 0.28), 1.4) }
+    }
+    c.stroke(quay)
+    for (p, color) in lights { c.reflection(p.x, top: 770, length: 70, color: color, alpha: 0.55, &rng) }
+    c.reflection(lamp.x, top: horizon + 4, length: 200, color: (1, 0.9, 0.6), alpha: 0.6, &rng)
+    for _ in 0..<70 { // ripples on the water
+        let p = CGPoint(x: rng.r(0, 1600), y: rng.r(Double(horizon) + 10, 830)), w = rng.r(12, 46)
+        let line = CGMutablePath(); line.move(to: CGPoint(x: p.x - w / 2, y: p.y)); line.addLine(to: CGPoint(x: p.x + w / 2, y: p.y))
+        c.stroke(line, rgb(0.75, 0.82, 0.92, 0.25), 1.6)
+    }
+    c.boat(1060, 800, (0.25, 0.45, 0.62))
+
+    // promenade: wet cobbles reflecting the lamps
+    let street = CGMutablePath()
+    street.move(to: CGPoint(x: 0, y: 830))
+    street.addLine(to: CGPoint(x: 1600, y: 830)); street.addLine(to: CGPoint(x: 1600, y: 1000)); street.addLine(to: CGPoint(x: 0, y: 1000))
+    street.closeSubpath()
+    c.gradient(street, [(0, rgb(0.24, 0.27, 0.34)), (1, rgb(0.13, 0.15, 0.2))], from: CGPoint(x: 0, y: 830), to: CGPoint(x: 0, y: 1000))
+    c.inside(street) {
+        for row in 0..<14 {
+            for col in 0..<46 {
+                let p = CGPoint(x: CGFloat(col) * 36 + (row % 2 == 0 ? 0 : 18), y: 840 + CGFloat(row) * 13)
+                c.stroke(ellipse(p, 16, 5), rgb(0.08, 0.1, 0.14, 0.35), 1.2)
+            }
+        }
+    }
+    let rail = CGMutablePath()
+    rail.move(to: CGPoint(x: 0, y: 812)); rail.addLine(to: CGPoint(x: 1600, y: 812))
+    c.stroke(rail, ink, 6); c.stroke(rail, rgb(0.3, 0.32, 0.4), 3)
+    for k in 0..<33 {
+        let post = CGMutablePath(); post.move(to: CGPoint(x: CGFloat(k) * 50, y: 812)); post.addLine(to: CGPoint(x: CGFloat(k) * 50, y: 834))
+        c.stroke(post, ink, 4)
+    }
+    c.stroke(street, rgb(0.08, 0.1, 0.14), 3)
+    for lx in [180, 560, 940] as [CGFloat] {
+        c.lampPost(lx, base: 850, height: 150, light: (1, 0.82, 0.48), haze: 0.6)
+        c.reflection(lx, top: 856, length: 120, color: (1, 0.82, 0.48), alpha: 0.7, &rng)
+    }
+    // puddles
+    for (px, py, rx) in [(420.0, 930.0, 90.0), (780, 965, 120), (1150, 925, 70)] {
+        let puddle = ellipse(CGPoint(x: px, y: py), rx, rx * 0.16)
+        c.fill(puddle, rgb(0.42, 0.5, 0.62, 0.55))
+        c.inside(puddle) { c.glow(CGPoint(x: px, y: py), CGFloat(rx), (1, 0.85, 0.55), 0.4) }
+        for r in [0.35, 0.6] { c.stroke(ellipse(CGPoint(x: px + rx * 0.2, y: py), CGFloat(rx * r), CGFloat(rx * r * 0.16)), rgb(0.85, 0.9, 1, 0.5), 1.2) }
+    }
+
+    // corner café with a striped awning
+    let cafe = CGRect(x: 1250, y: 560, width: 380, height: 290)
+    c.shape(CGPath(rect: cafe, transform: nil), rgb(0.36, 0.24, 0.3))
+    let window = CGRect(x: 1290, y: 680, width: 250, height: 140)
+    c.glow(CGPoint(x: window.midX, y: window.midY), 260, (1, 0.72, 0.4), 0.5)
+    c.fill(CGPath(rect: window, transform: nil), rgb(1, 0.78, 0.45))
+    c.inside(CGPath(rect: window, transform: nil)) {
+        c.glow(CGPoint(x: window.midX, y: window.maxY), 140, (1, 0.95, 0.75), 0.8)
+        for k in 0..<3 { // hanging lamps and a few cups on the counter inside
+            let lx = window.minX + 50 + CGFloat(k) * 75
+            let cord = CGMutablePath(); cord.move(to: CGPoint(x: lx, y: window.minY)); cord.addLine(to: CGPoint(x: lx, y: window.minY + 34))
+            c.stroke(cord, ink, 2)
+            c.shape(polygon([CGPoint(x: lx - 14, y: window.minY + 48), CGPoint(x: lx, y: window.minY + 32), CGPoint(x: lx + 14, y: window.minY + 48)]),
+                    rgb(0.3, 0.45, 0.4), outline: 2)
+            c.glow(CGPoint(x: lx, y: window.minY + 50), 30, (1, 0.95, 0.7), 0.9)
+        }
+        c.fill(CGPath(rect: CGRect(x: window.minX, y: window.maxY - 26, width: window.width, height: 26), transform: nil), rgb(0.5, 0.3, 0.22))
+        for k in 0..<4 { c.shape(CGPath(roundedRect: CGRect(x: window.minX + 30 + CGFloat(k) * 55, y: window.maxY - 44, width: 18, height: 18),
+                                        cornerWidth: 4, cornerHeight: 4, transform: nil), rgb(0.97, 0.95, 0.9), outline: 2) }
+    }
+    c.stroke(CGPath(rect: window, transform: nil), ink, 4)
+    let mullion = CGMutablePath(); mullion.move(to: CGPoint(x: window.midX, y: window.minY)); mullion.addLine(to: CGPoint(x: window.midX, y: window.maxY))
+    c.stroke(mullion, ink, 4)
+    let awning = polygon([CGPoint(x: 1260, y: 620), CGPoint(x: 1600, y: 620), CGPoint(x: 1600, y: 670), CGPoint(x: 1235, y: 670)])
+    c.fill(awning, rgb(0.93, 0.9, 0.82))
+    c.inside(awning) {
+        for k in 0..<12 where k % 2 == 0 { c.fill(polygon([CGPoint(x: 1260 + CGFloat(k) * 30, y: 620), CGPoint(x: 1290 + CGFloat(k) * 30, y: 620),
+                                                          CGPoint(x: 1268 + CGFloat(k) * 30, y: 670), CGPoint(x: 1238 + CGFloat(k) * 30, y: 670)]),
+                                                 rgb(0.78, 0.22, 0.24)) }
+    }
+    c.stroke(awning)
+    for k in 0..<12 { // scalloped edge with drips
+        let sx = 1237 + CGFloat(k) * 30
+        c.shape(CGPath(ellipseIn: CGRect(x: sx, y: 660, width: 30, height: 20), transform: nil), k % 2 == 0 ? rgb(0.78, 0.22, 0.24) : rgb(0.93, 0.9, 0.82), outline: 2.6)
+        if k % 3 == 1 { c.fill(ellipse(CGPoint(x: sx + 15, y: 696 + rng.r(0, 20)), 2.4, 3.6), rgb(0.8, 0.88, 1, 0.9)) }
+    }
+    // sign with a steaming cup
+    let sign = CGPoint(x: 1300, y: 590)
+    c.shape(ellipse(sign, 34, 22), rgb(0.95, 0.88, 0.7))
+    c.shape(CGPath(roundedRect: CGRect(x: sign.x - 12, y: sign.y - 6, width: 20, height: 16), cornerWidth: 4, cornerHeight: 4, transform: nil),
+            rgb(0.78, 0.22, 0.24), outline: 2)
+    c.stroke(ellipse(CGPoint(x: sign.x + 10, y: sign.y + 2), 5, 5), ink, 2.2)
+    // the fine drizzle (the app adds the real rain on top)
+    let drizzle = CGMutablePath()
+    for _ in 0..<520 {
+        let p = CGPoint(x: rng.r(-50, 1650), y: rng.r(0, 1000)), l = rng.r(10, 26)
+        drizzle.move(to: p); drizzle.addLine(to: CGPoint(x: p.x - l * 0.22, y: p.y + l))
+    }
+    c.stroke(drizzle, rgb(0.82, 0.88, 1, 0.22), 1.2)
+    // mist over the water
+    c.gradient(CGPath(rect: CGRect(x: 0, y: horizon - 60, width: 1600, height: 120), transform: nil),
+               [(0, rgb(0.8, 0.82, 0.88, 0)), (0.5, rgb(0.8, 0.82, 0.88, 0.22)), (1, rgb(0.8, 0.82, 0.88, 0))],
+               from: CGPoint(x: 0, y: horizon - 60), to: CGPoint(x: 0, y: horizon + 60))
+    c.save("rain.jpg", to: folder)
+}
+
+let folder = URL(fileURLWithPath: CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "Sources/Resources/Wallpapers")
+try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+christmas(folder)
+rain(folder)

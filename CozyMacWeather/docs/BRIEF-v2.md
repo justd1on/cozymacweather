@@ -163,3 +163,16 @@ Do not dump everything into a single monolithic file at once. Execute the projec
 - Only **Rain** and **Christmas** themes exist; Theme Studio has **10 empty "Coming Soon" slots** (Theme 3–12)
   to be designed later.
 - The whole app is in **English**.
+
+# App structure (product owner, 2026-11-17)
+- **Dashboard** (start screen): the themes as small windows. Picking one puts it on the desktop — its saved settings
+  and its own **wallpaper** (the user's original wallpaper is remembered and can be restored in Settings) — then
+  the dashboard closes and **Theme Studio** opens.
+- **Theme Studio**: the user's own desktop with the theme on it (wallpaper, weather, menu bar/notch, Dock and the
+  real positions of their desktop widgets). Changes are a draft until **Save** (button, ⌘S or ⌃S); then they reach
+  the desktop exactly as set. "Dashboard" goes back (asks to save unsaved changes).
+- Saved per theme in `~/Library/Application Support/CozyMacWeather/themes.json`; decorations placed in the studio
+  are drawn on the real desktop under the weather.
+- Wallpapers in `Sources/Resources/Wallpapers` are generated placeholders (`scripts/wallpapers/make_wallpapers.swift`)
+  until hand-made ones in the sprites' style replace them.
+- Foundation first; designing new themes comes later.

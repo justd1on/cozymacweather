@@ -3,9 +3,11 @@ import Carbon.HIToolbox
 import SwiftUI
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var dashboard: NSWindow?
+    private var studio: NSWindow?
+    private var studioModel: StudioModel?
     private var upgrade: NSWindow?
     private var overlays: OverlayWindowManager!
     private var hotKeys: [EventHotKeyRef?] = []
@@ -30,15 +32,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         registerHotKeys()
         observeSystem()
 
-        // The menu bar icon can be hidden behind the notch on a crowded menu bar, so always greet with Theme Studio,
+        // The menu bar icon can be hidden behind the notch on a crowded menu bar, so always greet with the dashboard,
         // and on the free tier put the Unlimited offer in front of it.
         showDashboard()
         if !LicenseManager.shared.isPro { showUpgrade() }
     }
 
-    /// Launching the app again (Finder, Spotlight, Launchpad) while it already runs brings the dashboard back.
+    /// Launching the app again (Finder, Spotlight, Launchpad) while it already runs brings its window back.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        showDashboard()
+        showMainWindow()
         return false
     }
 
@@ -68,7 +70,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// `cozymacweather://activate?key=…` from the post-checkout page.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls where LicenseManager.shared.handle(url) {
-            showDashboard() // shows the freshly unlocked state
+            showMainWindow() // shows the freshly unlocked state
         }
     }
 
@@ -76,23 +78,99 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func statusItemClicked() { toggleDashboard() }
 
-    /// Theme Studio, the app's main window.
+    /// Theme Studio while a session is open, otherwise the dashboard.
+    func showMainWindow() {
+        if let studio, studioModel != nil { focus(studio) } else { showDashboard() }
+    }
+
+    /// The start screen with every theme.
     func showDashboard() {
         let window = dashboard ?? {
-            let window = NSWindow(contentViewController: NSHostingController(rootView: ThemeStudioView()))
-            window.title = "Theme Studio"
+            let view = DashboardView(onOpen: { [weak self] theme in self?.open(theme) })
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "CozyMacWeather"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
-            window.setContentSize(NSSize(width: 900, height: 640))
-            window.contentMinSize = NSSize(width: 760, height: 520)
+            window.setContentSize(NSSize(width: 1000, height: 700))
+            window.contentMinSize = NSSize(width: 620, height: 480)
             window.isReleasedWhenClosed = false
             window.collectionBehavior = [.moveToActiveSpace]
-            window.setFrameAutosaveName("ThemeStudio")
-            if !window.setFrameUsingName("ThemeStudio") { window.center() }
+            window.setFrameAutosaveName("Dashboard")
+            if !window.setFrameUsingName("Dashboard") { window.center() }
             dashboard = window
             return window
         }()
+        focus(window)
+    }
+
+    /// Picking a theme puts it on the desktop (settings + wallpaper) and swaps the dashboard for Theme Studio.
+    private func open(_ theme: Theme) {
+        guard theme.isAvailable else { return }
+        guard theme.isFree || LicenseManager.shared.isPro else { showUpgrade(); return }
+        ThemeStore.shared.activate(theme)
+
+        let model = StudioModel(theme: theme)
+        studioModel = model
+        let view = StudioView(model: model, onBack: { [weak self] in self?.backToDashboard() })
+        let window = studio ?? {
+            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 780),
+                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+            window.contentMinSize = NSSize(width: 900, height: 600)
+            window.isReleasedWhenClosed = false
+            window.collectionBehavior = [.moveToActiveSpace]
+            window.delegate = self
+            window.setFrameAutosaveName("ThemeStudio")
+            if !window.setFrameUsingName("ThemeStudio") { window.center() }
+            studio = window
+            return window
+        }()
+        window.title = "\(theme.title) — Theme Studio"
+        window.contentViewController = NSHostingController(rootView: view)
+        focus(window)
+        dashboard?.orderOut(nil)
+    }
+
+    private func backToDashboard() {
+        guard confirmLeavingStudio() else { return }
+        studio?.orderOut(nil)
+        studioModel = nil
+        showDashboard()
+    }
+
+    /// Unsaved changes: Save, Don't Save or Cancel. Returns whether the studio may close.
+    private func confirmLeavingStudio() -> Bool {
+        guard let model = studioModel, model.isDirty else { return true }
+        let alert = NSAlert()
+        alert.messageText = "Save changes to \(model.theme.title)?"
+        alert.informativeText = "Your desktop keeps its last saved setup if you don't save."
+        alert.addButton(withTitle: "Save")
+        alert.addButton(withTitle: "Don't Save")
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: model.save(); return true
+        case .alertSecondButtonReturn: return true
+        default: return false
+        }
+    }
+
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        guard sender === studio else { return true }
+        if confirmLeavingStudio() { studioModel = nil; return true }
+        return false
+    }
+
+    private func focus(_ window: NSWindow) {
         NSApp.activate()
         window.makeKeyAndOrderFront(nil)
+    }
+
+    /// Menu bar icon and ⌃⌥⌘W: hide our windows (a studio draft is kept) or bring the right one back.
+    func toggleDashboard() {
+        let visible = [dashboard, studio].compactMap { $0 }.filter(\.isVisible)
+        if NSApp.isActive, !visible.isEmpty {
+            visible.forEach { $0.orderOut(nil) }
+        } else {
+            showMainWindow()
+        }
     }
 
     /// The Unlimited offer shown at every launch on the free tier.
@@ -103,8 +181,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onContinue: { [weak self] in self?.upgrade?.close() },
                 onHaveKey: { [weak self] in
                     self?.upgrade?.close()
-                    StudioNavigation.shared.page = .settings
                     self?.showDashboard()
+                    DashboardState.shared.showSettings = true
                 })
             let window = NSWindow(contentRect: CGRect(origin: .zero, size: UpgradeView.size),
                                   styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
@@ -125,9 +203,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func toggleDashboard() {
-        if let dashboard, dashboard.isVisible, NSApp.isActive { dashboard.close() } else { showDashboard() }
-    }
 
     // MARK: Global hotkeys
 

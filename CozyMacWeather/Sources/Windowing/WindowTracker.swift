@@ -7,6 +7,8 @@ struct TrackedWindow {
     var frame: CGRect
     /// Top-edge velocity in points per second, measured between polls.
     var velocity: CGVector = .zero
+    /// A desktop widget rather than an app window.
+    var isWidget = false
 }
 
 /// Shared, throttled cache of on-screen window geometry and the Dock frame.
@@ -15,7 +17,7 @@ struct TrackedWindow {
 final class WindowTracker {
     static let shared = WindowTracker()
 
-    /// Normal app windows, front to back.
+    /// Normal app windows front to back, then desktop widgets (which sit behind every window).
     private(set) var windows: [TrackedWindow] = []
     private(set) var dockFrame: CGRect?
     private(set) var dockIsExact = false
@@ -80,23 +82,30 @@ final class WindowTracker {
         }
     }
 
-    private static func fetchWindows() -> [TrackedWindow] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-                as? [[String: Any]],
+    static func fetchWindows() -> [TrackedWindow] {
+        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
               let primaryHeight = NSScreen.screens.first?.frame.height else { return [] }
         let me = ProcessInfo.processInfo.processIdentifier
+        let widgetHost = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui")
+            .first?.processIdentifier
 
-        return list.compactMap { info in
-            // Layer 0 = regular app windows; this skips the menu bar, Dock, wallpaper and our own overlays.
-            guard info[kCGWindowLayer as String] as? Int == 0,
-                  info[kCGWindowOwnerPID as String] as? pid_t != me,
-                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
+        var windows: [TrackedWindow] = [], widgets: [TrackedWindow] = []
+        for info in list {
+            let layer = info[kCGWindowLayer as String] as? Int ?? 0
+            let owner = info[kCGWindowOwnerPID as String] as? pid_t
+            guard owner != me, (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
                   let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds),
-                  rect.width >= 80, rect.height >= 40 else { return nil }
-            return TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight))
+                  let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
+            if layer == 0, rect.width >= 80, rect.height >= 40 {
+                // Regular app windows; this skips the menu bar, Dock, wallpaper and our own overlays.
+                windows.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight)))
+            } else if layer < 0, owner == widgetHost, rect.width >= 60, rect.height >= 60 {
+                // Desktop widgets live in Notification Center's process, on a layer just above the wallpaper.
+                widgets.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight), isWidget: true))
+            }
         }
+        return windows + widgets
     }
 
     /// CoreGraphics global rects have a top-left origin with y down; AppKit's is bottom-left with y up.

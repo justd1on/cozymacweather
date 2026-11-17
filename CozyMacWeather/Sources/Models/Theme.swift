@@ -44,6 +44,42 @@ enum Theme: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Bundled wallpaper (Resources/Wallpapers) set on every display when the theme is chosen.
+    var wallpaper: String? {
+        switch self {
+        case .rain: "rain.jpg"
+        case .christmas: "christmas.jpg"
+        default: nil
+        }
+    }
+
+    /// Falling particles drawn over previews of this theme.
+    var effectScene: ThemeArt.Scene? {
+        switch self {
+        case .rain: .rainfall
+        case .christmas: .snowfall
+        default: nil
+        }
+    }
+
+    /// Things the user can place on the desktop in Theme Studio.
+    var decorationItems: [DecorationItem] {
+        switch self {
+        case .christmas: [
+            DecorationItem(sprite: "npcs_props/tree_0", title: "Pine", height: 90),
+            DecorationItem(sprite: "npcs_props/tree_1", title: "Snowy Pine", height: 90),
+            DecorationItem(sprite: "npcs_props/cabin_small", title: "Cottage", height: 110),
+            DecorationItem(sprite: "npcs_props/cabin_large", title: "Cabin", height: 100),
+            DecorationItem(sprite: "npcs_props/snowman_pot", title: "Snowman", height: 80),
+            DecorationItem(sprite: "npcs_props/snowman_beanie", title: "Snowman", height: 80),
+            DecorationItem(sprite: "npcs_props/lantern_ground", title: "Lantern", height: 36),
+            DecorationItem(sprite: "santa/gift_sack", title: "Gift Sack", height: 44),
+            DecorationItem(sprite: "npcs_props/drift_l", title: "Snowdrift", height: 44),
+        ]
+        default: []
+        }
+    }
+
     var scene: ThemeArt.Scene {
         switch self {
         case .rain: .rain

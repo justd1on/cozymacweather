@@ -29,6 +29,8 @@ final class OverlayWindow: ClickThroughWindow {
     let displayScreen: NSScreen
     let metalView: MTKView
     let renderer: MetalRenderer
+    /// The theme's placed decorations: plain image layers under the weather, so snow falls in front of them.
+    private let decorations = NSView()
     private var cloudPopover: NSPopover?
 
     override init(screen: NSScreen) {
@@ -47,7 +49,39 @@ final class OverlayWindow: ClickThroughWindow {
         metalView.autoResizeDrawable = false
         metalView.drawableSize = MetalRenderer.drawableSize(for: frame.size, backingScale: screen.backingScaleFactor)
         metalView.delegate = renderer
-        contentView = metalView
+
+        let container = NSView(frame: CGRect(origin: .zero, size: frame.size))
+        container.wantsLayer = true
+        decorations.frame = container.bounds
+        decorations.wantsLayer = true
+        metalView.frame = container.bounds
+        for view in [decorations, metalView] as [NSView] {
+            view.autoresizingMask = [.width, .height]
+            container.addSubview(view)
+        }
+        contentView = container
+        track { [weak self] in self?.layoutDecorations() }
+    }
+
+    /// Rebuilds the decoration layers from the live theme's saved setup (runs only when that setup changes).
+    private func layoutDecorations() {
+        let name = displayScreen.localizedName, size = displayScreen.frame.size
+        let placed = ThemeStore.shared.live.decorations.filter { $0.screen == name }
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        decorations.layer?.sublayers = placed.compactMap { decoration in
+            guard let image = SpriteLibrary.image(decoration.sprite),
+                  let cgImage = image.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
+            let height = decoration.height, width = height * image.size.width / max(image.size.height, 1)
+            let layer = CALayer()
+            layer.contents = cgImage
+            layer.contentsGravity = .resizeAspect
+            layer.contentsScale = displayScreen.backingScaleFactor
+            layer.frame = CGRect(x: decoration.x * size.width - width / 2, y: decoration.y * size.height,
+                                 width: width, height: height)
+            return layer
+        }
+        CATransaction.commit()
     }
 
     override func sendEvent(_ event: NSEvent) {

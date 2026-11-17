@@ -5,7 +5,7 @@ import SwiftUI
 struct ThemeArt: View {
     enum Scene: Hashable {
         case rain, cabin, chimney, shoveler, snowman, sleigh, mystery(Int)
-        case snowfall // just flakes on a transparent background
+        case snowfall, rainfall // just the falling particles, on a transparent background
     }
 
     let scene: Scene
@@ -36,9 +36,19 @@ struct Sprite {
     let aspect: CGFloat
 }
 
-/// The few sprites the illustrations use, loaded once.
 @MainActor
 enum SpriteLibrary {
+    private static var images: [String: NSImage] = [:]
+
+    /// Any sprite by its path under Resources/Sprites (without .png), cached.
+    static func image(_ name: String) -> NSImage? {
+        if let cached = images[name] { return cached }
+        guard let url = AppResource.url("Sprites/\(name).png"), let image = NSImage(contentsOf: url) else { return nil }
+        images[name] = image
+        return image
+    }
+
+    /// The sprites the theme illustrations use, loaded once.
     static let shared: [String: Sprite] = {
         let names = ["npcs_props/tree_0", "npcs_props/tree_1", "npcs_props/cabin_small", "npcs_props/lantern_ground",
                      "npcs_props/drift_s", "interactions_splats/snowman_walk", "reindeer/arrival_1"]
@@ -67,6 +77,8 @@ private struct Painter {
         switch scene {
         case .snowfall:
             snow(&ctx, 40)
+        case .rainfall:
+            rain(&ctx, 60)
         case .rain:
             sky(&ctx, rgb(0.15, 0.20, 0.30), rgb(0.33, 0.42, 0.54))
             window(&ctx)
