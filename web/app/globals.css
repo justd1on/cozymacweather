@@ -1,0 +1,78 @@
+@import "tailwindcss";
+
+/* A cozy winter night in the app's own drawing style: deep blue sky, warm lamplight, ink outlines. */
+:root {
+  --night: #101a3a;
+  --night-2: #1b2a5c;
+  --ink: #181628;
+  --snow: #f4f7ff;
+  --lamp: #ffc85a;
+  --berry: #e8484a;
+  --muted: #b9c3e6;
+}
+
+@theme inline {
+  --font-display: var(--font-display);
+  --font-sans: var(--font-body);
+}
+
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  color: var(--snow);
+  font-family: var(--font-body), system-ui, sans-serif;
+  background:
+    radial-gradient(1200px 600px at 80% -10%, #3a4fa0 0%, transparent 60%),
+    radial-gradient(900px 500px at 0% 20%, #2a2468 0%, transparent 60%),
+    linear-gradient(180deg, var(--night) 0%, var(--night-2) 55%, #24346e 100%);
+  background-attachment: fixed;
+  -webkit-font-smoothing: antialiased;
+}
+
+.display { font-family: var(--font-display), cursive; letter-spacing: -0.01em; }
+
+/* Chunky toy buttons with the ink outline and a hard shadow, like the app's drawings. */
+.btn {
+  display: inline-flex; align-items: center; gap: .6rem;
+  font-family: var(--font-display), cursive; font-weight: 700; font-size: 1.35rem;
+  padding: .95rem 2rem 1.05rem; border-radius: 999px;
+  color: var(--ink); background: var(--lamp);
+  border: 3px solid var(--ink); box-shadow: 0 6px 0 var(--ink), 0 14px 40px rgba(255, 200, 90, .35);
+  transition: transform .15s ease, box-shadow .15s ease;
+}
+.btn:hover { transform: translateY(-2px) rotate(-1deg); box-shadow: 0 8px 0 var(--ink), 0 18px 50px rgba(255, 200, 90, .5); }
+.btn:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--ink); }
+.btn-ghost { background: var(--snow); box-shadow: 0 5px 0 var(--ink); font-size: 1.1rem; padding: .7rem 1.5rem .8rem; }
+
+.chip {
+  display: inline-flex; align-items: center; gap: .5rem; padding: .45rem 1rem .45rem .5rem;
+  border-radius: 999px; border: 2.5px solid var(--ink); background: rgba(255, 255, 255, .92); color: var(--ink);
+  font-weight: 700; box-shadow: 0 4px 0 var(--ink); transition: transform .15s;
+}
+.chip:hover { transform: translateY(-2px); }
+.chip-on { background: var(--accent); color: white; text-shadow: 0 1px 0 rgba(0, 0, 0, .3); }
+
+/* The Mac screen holding the shots. */
+.screen {
+  border-radius: 18px; border: 10px solid #0b0d18;
+  box-shadow: 0 0 0 3px #2b2f45, 0 40px 120px rgba(0, 0, 20, .7), 0 0 120px rgba(120, 160, 255, .25);
+}
+.stand { width: 22%; height: 34px; margin: 0 auto; background: linear-gradient(#2b2f45, #15182a); clip-path: polygon(18% 0, 82% 0, 100% 100%, 0 100%); }
+
+.card {
+  background: rgba(255, 255, 255, .96); color: var(--ink); border: 3px solid var(--ink);
+  border-radius: 26px; box-shadow: 0 8px 0 var(--ink);
+}
+
+@keyframes kenburns { from { transform: scale(1.0); } to { transform: scale(1.06); } }
+.kenburns { animation: kenburns 9s ease-out both; }
+@keyframes fadeUp { from { opacity: 0; transform: translateY(14px); } to { opacity: 1; transform: none; } }
+.fade-up { animation: fadeUp .7s cubic-bezier(.2, .8, .2, 1) both; }
+.d1 { animation-delay: .1s; } .d2 { animation-delay: .25s; } .d3 { animation-delay: .4s; } .d4 { animation-delay: .55s; }
+@keyframes bob { 0%, 100% { transform: translateY(0) rotate(-3deg); } 50% { transform: translateY(-14px) rotate(3deg); } }
+.bob { animation: bob 4.5s ease-in-out infinite; }
+@keyframes glow { 0%, 100% { opacity: .55; } 50% { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .kenburns, .bob, .fade-up { animation: none; }
+}

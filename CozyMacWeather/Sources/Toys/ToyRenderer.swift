@@ -20,6 +20,7 @@ struct Toy {
     var spin: Float = 0
     var support: Support?
     var restsOn: Int?              // id of the snowball this one is stacked on
+    var middle: Float = 0, head: Float = 0 // a snowman: the radii of its middle and top balls (as rolled)
 
     var isFree: Bool { support == nil && restsOn == nil }
 
@@ -27,13 +28,16 @@ struct Toy {
     var half: SIMD2<Float> {
         switch kind {
         case .snowball: [radius, radius]
-        case .snowman: [radius * 1.75, radius * 2.275]
+        case .snowman: [radius * 1.75, snowmanHeight / 2]
         case .tree: [17, 26]
         case .cabin: [15, 20]
         }
     }
 
     var center: SIMD2<Float> { pos + [0, half.y] }
+
+    /// Each ball sinks a little into the one below (by 36 % of its own radius), like packed snow.
+    var snowmanHeight: Float { 2 * radius + 1.64 * middle + 1.64 * head + head * 0.25 /* scarf knot room */ }
 
     /// Top of a snowball where the next one sits when stacking.
     var stackHeight: Float { pos.y + radius * 1.7 }
@@ -48,7 +52,10 @@ struct Toy {
         let c = center
         switch kind {
         case .snowball: return Instance(a: [c.x, c.y, radius + 1, rot], b: [1, 1, Float(id), Instance.snowball])
-        case .snowman: return Instance(a: [c.x, c.y, half.y, rot], b: [half.x / half.y, 1, Float(id), Instance.snowman])
+        case .snowman:
+            // The shader gets the balls' sizes in `phase`: whole part = middle/bottom × 100, fraction = top/bottom.
+            let ratio = Float(Int(middle / max(radius, 0.1) * 100)) + min(head / max(radius, 0.1), 0.99)
+            return Instance(a: [c.x, c.y, half.y, rot], b: [half.x / half.y, 1, ratio, Instance.snowman])
         case .tree: return Instance(a: [c.x, c.y, half.y, rot], b: [half.x / half.y, 1, Float(id), Instance.tree])
         case .cabin: return Instance(a: [c.x, c.y, half.y, rot], b: [half.x / half.y, 1, Float(id), Instance.cabin])
         }

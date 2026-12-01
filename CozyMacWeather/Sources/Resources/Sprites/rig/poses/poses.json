@@ -1,0 +1,642 @@
+{
+ "man_angry_party": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_party": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_party": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_party": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_party": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_party": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_party": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_party": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ },
+ "man_angry_rain": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_rain": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_rain": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_rain": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_rain": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_rain": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_rain": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_rain": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ },
+ "man_angry_easter": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_easter": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_easter": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_easter": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_easter": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_easter": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_easter": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_easter": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ },
+ "man_angry_valentine": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_valentine": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_valentine": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_valentine": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_valentine": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_valentine": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_valentine": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_valentine": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ },
+ "man_angry_summer": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_summer": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_summer": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_summer": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_summer": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_summer": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_summer": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_summer": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ },
+ "man_angry_stpatrick": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_stpatrick": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_stpatrick": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_stpatrick": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_stpatrick": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_stpatrick": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_stpatrick": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_stpatrick": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ },
+ "man_angry_thanksgiving": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_thanksgiving": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_thanksgiving": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_thanksgiving": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_thanksgiving": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_thanksgiving": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_thanksgiving": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_thanksgiving": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ },
+ "man_angry_halloween": {
+  "size": [
+   280,
+   332
+  ],
+  "anchor": [
+   109.70094936708861,
+   285
+  ]
+ },
+ "man_stumble_halloween": {
+  "size": [
+   294,
+   296
+  ],
+  "anchor": [
+   142.6961400793267,
+   143.93136306471897
+  ]
+ },
+ "man_fall_halloween": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.2768565713917,
+   116.94941609136073
+  ]
+ },
+ "man_lying_halloween": {
+  "size": [
+   282,
+   223
+  ],
+  "anchor": [
+   141.0,
+   177
+  ]
+ },
+ "woman_angry_halloween": {
+  "size": [
+   298,
+   326
+  ],
+  "anchor": [
+   132.7262658227848,
+   279
+  ]
+ },
+ "woman_stumble_halloween": {
+  "size": [
+   294,
+   286
+  ],
+  "anchor": [
+   131.61973931293494,
+   148.51209543797637
+  ]
+ },
+ "woman_fall_halloween": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   105.90000784252216,
+   131.88197004156535
+  ]
+ },
+ "woman_lying_halloween": {
+  "size": [
+   236,
+   258
+  ],
+  "anchor": [
+   118.0,
+   209
+  ]
+ }
+}

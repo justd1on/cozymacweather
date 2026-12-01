@@ -1,0 +1,829 @@
+{
+ "inkWidth": 7,
+ "mirrorFar": [
+  "upperArm",
+  "forearm",
+  "mitten"
+ ],
+ "man": {
+  "head": {
+   "size": [
+    164,
+    170
+   ],
+   "pivot": [
+    93,
+    161
+   ],
+   "joints": {
+    "pompom": [
+     45,
+     17
+    ],
+    "eyeNear": [
+     82,
+     107
+    ],
+    "eyeFar": [
+     135,
+     107
+    ]
+   },
+   "origin": [
+    47,
+    43
+   ]
+  },
+  "pompom": {
+   "size": [
+    69,
+    69
+   ],
+   "pivot": [
+    46,
+    44
+   ],
+   "joints": {},
+   "origin": [
+    46,
+    16
+   ]
+  },
+  "torso": {
+   "size": [
+    164,
+    188
+   ],
+   "pivot": [
+    82,
+    28
+   ],
+   "joints": {
+    "neck": [
+     82,
+     28
+    ],
+    "scarf": [
+     66,
+     32
+    ],
+    "shoulder": [
+     4,
+     66
+    ],
+    "shoulderFar": [
+     140,
+     70
+    ],
+    "hipNear": [
+     50,
+     176
+    ],
+    "hipFar": [
+     124,
+     176
+    ]
+   },
+   "origin": [
+    58,
+    176
+   ]
+  },
+  "scarf": {
+   "size": [
+    55,
+    123
+   ],
+   "pivot": [
+    24,
+    13
+   ],
+   "joints": {},
+   "origin": [
+    100,
+    195
+   ]
+  },
+  "grip": {
+   "size": [
+    60,
+    57
+   ],
+   "pivot": [
+    7,
+    29
+   ],
+   "joints": {
+    "grip": [
+     31,
+     27
+    ]
+   },
+   "origin": [
+    256,
+    223
+   ]
+  },
+  "shovel": {
+   "size": [
+    125,
+    321
+   ],
+   "pivot": [
+    62,
+    111
+   ],
+   "joints": {
+    "handle": [
+     62,
+     21
+    ],
+    "blade": [
+     62,
+     306
+    ]
+   },
+   "origin": [
+    225,
+    139
+   ]
+  },
+  "upperArm": {
+   "size": [
+    79,
+    69
+   ],
+   "pivot": [
+    36,
+    28
+   ],
+   "joints": {
+    "elbow": [
+     31,
+     69
+    ]
+   },
+   "origin": [
+    26,
+    214
+   ]
+  },
+  "forearm": {
+   "size": [
+    66,
+    72
+   ],
+   "pivot": [
+    34,
+    22
+   ],
+   "joints": {
+    "wrist": [
+     29,
+     72
+    ]
+   },
+   "origin": [
+    23,
+    261
+   ]
+  },
+  "mitten": {
+   "size": [
+    60,
+    59
+   ],
+   "pivot": [
+    26,
+    15
+   ],
+   "joints": {},
+   "origin": [
+    26,
+    318
+   ]
+  },
+  "thighNear": {
+   "size": [
+    95,
+    76
+   ],
+   "pivot": [
+    50,
+    18
+   ],
+   "joints": {
+    "knee": [
+     46,
+     76
+    ]
+   },
+   "origin": [
+    58,
+    334
+   ]
+  },
+  "bootNear": {
+   "size": [
+    70,
+    73
+   ],
+   "pivot": [
+    35,
+    20
+   ],
+   "joints": {
+    "foot": [
+     35,
+     62
+    ]
+   },
+   "origin": [
+    69,
+    390
+   ]
+  },
+  "thighFar": {
+   "size": [
+    77,
+    78
+   ],
+   "pivot": [
+    49,
+    20
+   ],
+   "joints": {
+    "knee": [
+     47,
+     78
+    ]
+   },
+   "origin": [
+    133,
+    332
+   ]
+  },
+  "bootFar": {
+   "size": [
+    72,
+    70
+   ],
+   "pivot": [
+    35,
+    20
+   ],
+   "joints": {
+    "foot": [
+     35,
+     60
+    ]
+   },
+   "origin": [
+    145,
+    390
+   ]
+  },
+  "upper": {
+   "size": [
+    327,
+    444
+   ],
+   "pivot": [
+    122.0,
+    336.0
+   ],
+   "joints": {
+    "hipNear": [
+     85,
+     336
+    ],
+    "hipFar": [
+     159,
+     336
+    ],
+    "eyeNear": [
+     106,
+     134
+    ],
+    "eyeFar": [
+     159,
+     134
+    ]
+   },
+   "origin": [
+    23,
+    16
+   ]
+  }
+ },
+ "woman": {
+  "head": {
+   "size": [
+    188,
+    191
+   ],
+   "pivot": [
+    113,
+    156
+   ],
+   "joints": {
+    "pompom": [
+     57,
+     19
+    ],
+    "eyeNear": [
+     96,
+     108
+    ],
+    "eyeFar": [
+     147,
+     108
+    ]
+   },
+   "origin": [
+    33,
+    41
+   ]
+  },
+  "pompom": {
+   "size": [
+    65,
+    67
+   ],
+   "pivot": [
+    42,
+    43
+   ],
+   "joints": {},
+   "origin": [
+    48,
+    17
+   ]
+  },
+  "torso": {
+   "size": [
+    159,
+    180
+   ],
+   "pivot": [
+    84,
+    20
+   ],
+   "joints": {
+    "neck": [
+     84,
+     20
+    ],
+    "scarf": [
+     59,
+     61
+    ],
+    "shoulder": [
+     -2,
+     63
+    ],
+    "shoulderFar": [
+     134,
+     65
+    ],
+    "hipNear": [
+     46,
+     173
+    ],
+    "hipFar": [
+     114,
+     173
+    ]
+   },
+   "origin": [
+    62,
+    177
+   ]
+  },
+  "scarf": {
+   "size": [
+    50,
+    98
+   ],
+   "pivot": [
+    25,
+    10
+   ],
+   "joints": {},
+   "origin": [
+    96,
+    228
+   ]
+  },
+  "grip": {
+   "size": [
+    56,
+    56
+   ],
+   "pivot": [
+    5,
+    29
+   ],
+   "joints": {
+    "grip": [
+     27,
+     27
+    ]
+   },
+   "origin": [
+    260,
+    223
+   ]
+  },
+  "shovel": {
+   "size": [
+    124,
+    322
+   ],
+   "pivot": [
+    61,
+    106
+   ],
+   "joints": {
+    "handle": [
+     61,
+     16
+    ],
+    "blade": [
+     61,
+     306
+    ]
+   },
+   "origin": [
+    226,
+    144
+   ]
+  },
+  "upperArm": {
+   "size": [
+    81,
+    67
+   ],
+   "pivot": [
+    32,
+    33
+   ],
+   "joints": {
+    "elbow": [
+     26,
+     67
+    ]
+   },
+   "origin": [
+    28,
+    207
+   ]
+  },
+  "forearm": {
+   "size": [
+    66,
+    71
+   ],
+   "pivot": [
+    33,
+    22
+   ],
+   "joints": {
+    "wrist": [
+     26,
+     71
+    ]
+   },
+   "origin": [
+    21,
+    252
+   ]
+  },
+  "mitten": {
+   "size": [
+    58,
+    60
+   ],
+   "pivot": [
+    28,
+    15
+   ],
+   "joints": {},
+   "origin": [
+    19,
+    308
+   ]
+  },
+  "thighNear": {
+   "size": [
+    84,
+    85
+   ],
+   "pivot": [
+    41,
+    22
+   ],
+   "joints": {
+    "knee": [
+     37,
+     85
+    ]
+   },
+   "origin": [
+    67,
+    328
+   ]
+  },
+  "bootNear": {
+   "size": [
+    71,
+    72
+   ],
+   "pivot": [
+    35,
+    20
+   ],
+   "joints": {
+    "foot": [
+     35,
+     61
+    ]
+   },
+   "origin": [
+    69,
+    393
+   ]
+  },
+  "thighFar": {
+   "size": [
+    75,
+    85
+   ],
+   "pivot": [
+    45,
+    22
+   ],
+   "joints": {
+    "knee": [
+     45,
+     85
+    ]
+   },
+   "origin": [
+    131,
+    328
+   ]
+  },
+  "bootFar": {
+   "size": [
+    72,
+    71
+   ],
+   "pivot": [
+    36,
+    20
+   ],
+   "joints": {
+    "foot": [
+     36,
+     60
+    ]
+   },
+   "origin": [
+    140,
+    393
+   ]
+  },
+  "upper": {
+   "size": [
+    331,
+    449
+   ],
+   "pivot": [
+    123.0,
+    333.0
+   ],
+   "joints": {
+    "hipNear": [
+     89,
+     333
+    ],
+    "hipFar": [
+     157,
+     333
+    ],
+    "eyeNear": [
+     110,
+     132
+    ],
+    "eyeFar": [
+     161,
+     132
+    ]
+   },
+   "origin": [
+    19,
+    17
+   ]
+  }
+ },
+ "poses": {
+  "man": {
+   "stand": {
+    "sprite": "npcs_props/man_shovel_0",
+    "size": [
+     166,
+     226
+    ],
+    "anchor": [
+     51.66262403528115,
+     219
+    ],
+    "airborne": false
+   },
+   "scoop": {
+    "sprite": "npcs_props/man_shovel_1",
+    "size": [
+     214,
+     219
+    ],
+    "anchor": [
+     65.04285714285714,
+     212
+    ],
+    "airborne": false
+   },
+   "carry": {
+    "sprite": "npcs_props/man_shovel_2",
+    "size": [
+     212,
+     226
+    ],
+    "anchor": [
+     64.87009472259811,
+     219
+    ],
+    "airborne": false
+   },
+   "throw": {
+    "sprite": "npcs_props/man_shovel_3",
+    "size": [
+     220,
+     220
+    ],
+    "anchor": [
+     93.98278560250391,
+     213
+    ],
+    "airborne": false
+   },
+   "angry": {
+    "sprite": "interactions_splats/man_angry",
+    "size": [
+     200,
+     252
+    ],
+    "anchor": [
+     69.70094936708861,
+     245
+    ],
+    "airborne": false
+   },
+   "stumble": {
+    "sprite": "interactions_splats/man_stumble",
+    "size": [
+     214,
+     216
+    ],
+    "anchor": [
+     102.6961400793267,
+     103.93136306471897
+    ],
+    "airborne": true
+   },
+   "fall": {
+    "sprite": "interactions_splats/man_fall",
+    "size": [
+     202,
+     143
+    ],
+    "anchor": [
+     101.2768565713917,
+     76.94941609136073
+    ],
+    "airborne": true
+   },
+   "lying": {
+    "sprite": "interactions_splats/man_splat",
+    "size": [
+     219,
+     162
+    ],
+    "anchor": [
+     109.5,
+     153
+    ],
+    "airborne": false
+   }
+  },
+  "woman": {
+   "stand": {
+    "sprite": "npcs_props/woman_shovel_0",
+    "size": [
+     168,
+     228
+    ],
+    "anchor": [
+     62.02406015037594,
+     221
+    ],
+    "airborne": false
+   },
+   "scoop": {
+    "sprite": "npcs_props/woman_shovel_1",
+    "size": [
+     204,
+     220
+    ],
+    "anchor": [
+     57.83818770226537,
+     213
+    ],
+    "airborne": false
+   },
+   "carry": {
+    "sprite": "npcs_props/woman_shovel_2",
+    "size": [
+     210,
+     226
+    ],
+    "anchor": [
+     67.8526863084922,
+     219
+    ],
+    "airborne": false
+   },
+   "throw": {
+    "sprite": "npcs_props/woman_shovel_3",
+    "size": [
+     235,
+     226
+    ],
+    "anchor": [
+     73.3961937716263,
+     219
+    ],
+    "airborne": false
+   },
+   "angry": {
+    "sprite": "interactions_splats/woman_angry",
+    "size": [
+     218,
+     246
+    ],
+    "anchor": [
+     92.72626582278481,
+     239
+    ],
+    "airborne": false
+   },
+   "stumble": {
+    "sprite": "interactions_splats/woman_stumble",
+    "size": [
+     214,
+     206
+    ],
+    "anchor": [
+     91.61973931293494,
+     108.51209543797636
+    ],
+    "airborne": true
+   },
+   "fall": {
+    "sprite": "interactions_splats/woman_fall",
+    "size": [
+     156,
+     178
+    ],
+    "anchor": [
+     65.90000784252216,
+     91.88197004156537
+    ],
+    "airborne": true
+   },
+   "lying": {
+    "sprite": "interactions_splats/woman_fall",
+    "size": [
+     156,
+     178
+    ],
+    "anchor": [
+     78.0,
+     169
+    ],
+    "airborne": false
+   }
+  }
+ },
+ "poseScale": 2.0
+}

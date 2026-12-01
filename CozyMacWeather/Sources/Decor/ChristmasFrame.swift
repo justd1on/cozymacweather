@@ -90,32 +90,48 @@ private final class ChristmasFrameView: NSView {
     }
 }
 
-/// One straight run of fir garland: thousands of short needle strokes plus a few red berries.
+/// One straight run of fir garland: short needle strokes plus a few red berries.
+/// Rendered once into a bitmap on a background queue and cached, then simply shown: drawing it in `draw(_:)`
+/// stroked ~18 000 needles on the main thread whenever the window was (re)created, freezing the app for seconds.
 private final class GarlandStrip: NSView {
-    private let seed: UInt64
+    private static let cache = NSCache<NSString, CGImage>()
 
     init(frame: CGRect, seed: UInt64) {
-        self.seed = seed
         super.init(frame: frame)
+        wantsLayer = true
+        layer?.contentsGravity = .resize
+        let size = frame.size, scale: CGFloat = 2
+        let key = "\(Int(size.width))x\(Int(size.height))-\(seed)" as NSString
+        if let image = Self.cache.object(forKey: key) {
+            layer?.contents = image
+        } else {
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                guard let image = Self.render(size: size, seed: seed, scale: scale) else { return }
+                Self.cache.setObject(image, forKey: key)
+                DispatchQueue.main.async { self?.layer?.contents = image }
+            }
+        }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
-    override func draw(_ dirtyRect: NSRect) {
-        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+    private static func render(size: CGSize, seed: UInt64, scale: CGFloat) -> CGImage? {
+        guard let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.scaleBy(x: scale, y: scale)
         var rng = SeededRandom(state: seed)
-        let horizontal = bounds.width > bounds.height
-        let length = horizontal ? bounds.width : bounds.height
+        let horizontal = size.width > size.height
+        let length = horizontal ? size.width : size.height
         func point(_ along: CGFloat, _ across: CGFloat) -> CGPoint {
-            horizontal ? CGPoint(x: along, y: bounds.midY + across) : CGPoint(x: bounds.midX + across, y: along)
+            horizontal ? CGPoint(x: along, y: size.height / 2 + across) : CGPoint(x: size.width / 2 + across, y: along)
         }
-
         let greens = [(0.04, 0.24, 0.11), (0.07, 0.34, 0.15), (0.11, 0.44, 0.19), (0.22, 0.56, 0.29)]
             .map { CGColor(srgbRed: $0.0, green: $0.1, blue: $0.2, alpha: 0.95) }
         let paths = greens.map { _ in CGMutablePath() }
-        for along in stride(from: CGFloat(4), to: length - 4, by: 1.6) {
+        for along in stride(from: CGFloat(4), to: length - 4, by: 2.2) {
             let wobble = sin(along * 0.08) * 1.5
-            for _ in 0..<6 {
+            for _ in 0..<5 {
                 let start = point(along, wobble + .random(in: -3...3, using: &rng))
                 let angle = CGFloat.random(in: 0..<2 * .pi, using: &rng)
                 let needle = CGFloat.random(in: 5...11, using: &rng)
@@ -125,13 +141,10 @@ private final class GarlandStrip: NSView {
             }
         }
         ctx.setLineCap(.round)
-        ctx.setLineWidth(1.5)
+        ctx.setLineWidth(1.6)
         for (path, color) in zip(paths, greens) {
-            ctx.addPath(path)
-            ctx.setStrokeColor(color)
-            ctx.strokePath()
+            ctx.addPath(path); ctx.setStrokeColor(color); ctx.strokePath()
         }
-
         ctx.setFillColor(CGColor(srgbRed: 0.80, green: 0.07, blue: 0.10, alpha: 1))
         for along in stride(from: CGFloat(30), to: length - 20, by: 61) {
             for dx: CGFloat in [-2.5, 2.5] {
@@ -139,6 +152,7 @@ private final class GarlandStrip: NSView {
                 ctx.fillEllipse(in: CGRect(x: c.x - 2.5, y: c.y - 2.5, width: 5, height: 5))
             }
         }
+        return ctx.makeImage()
     }
 }
 

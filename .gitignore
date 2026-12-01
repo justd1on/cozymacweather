@@ -5,3 +5,4 @@
 DerivedData/
 CozyMacWeather/build/
 __pycache__/
+*.blend1

@@ -1,0 +1,750 @@
+import AppKit
+import SwiftUI
+
+/// Theme Studio is the desktop itself: a palette sits above the Dock, and things are placed straight onto the
+/// real windows, Dock, widgets, screen bottom and flying islands. Edits are live; Save keeps them.
+@MainActor @Observable
+final class WorldEditor {
+    static let shared = WorldEditor()
+
+    private(set) var isEditing = false
+    private(set) var theme: Theme?
+    var draft = ThemeConfig() { didSet { if isEditing { ThemeStore.shared.preview(draft) } } }
+    private(set) var saved = ThemeConfig()
+    var held: WorldItem? {
+        didSet {
+            if !Lights.isString(held?.kind ?? "") { lightsStart = nil }
+            overlays.forEach { $0.refresh() }
+        }
+    }
+    /// Something being dragged out of the palette: where the pointer is (global screen points). The overlays draw it
+    /// there; nothing goes through the system's drag and drop (which made text clippings on the desktop).
+    var paletteDrag: CGPoint? { didSet { overlays.forEach { $0.refresh() } } }
+    @ObservationIgnored var paletteFrame: CGRect { palette?.frame ?? .zero }
+
+    func dragFromPalette(_ item: WorldItem) {
+        if held?.kind != item.kind { held = item }
+        paletteDrag = NSEvent.mouseLocation
+    }
+
+    /// Let go: it lands where the pointer is (back on the palette: nothing happens).
+    func dropFromPalette() {
+        defer { paletteDrag = nil }
+        guard let item = held, paletteDrag != nil else { return }
+        let p = NSEvent.mouseLocation
+        if paletteFrame.insetBy(dx: -4, dy: -4).contains(p) { if lightsStart == nil { held = nil }; return }
+        guard let screen = NSScreen.screens.first(where: { $0.frame.contains(p) }) else { return }
+        let local = CGPoint(x: p.x - screen.frame.minX, y: p.y - screen.frame.minY)
+        if Lights.isString(item.kind) {
+            tieLights(at: local, on: screen, keepGoing: false) // the first end; a click ties the other
+        } else {
+            place(item, at: local, on: screen)
+            held = nil
+        }
+        overlays.first { $0.target == screen }?.makeKey()
+    }
+
+    /// Stringing lights: the first end, tied already; the next click ties the other.
+    var lightsStart: (anchor: WorldAnchor, point: CGPoint, screen: String)? { didSet { overlays.forEach { $0.refresh() } } }
+    var selection: UUID? { didSet { overlays.forEach { $0.refresh() } } }
+    var isDirty: Bool { draft != saved }
+    /// Latest world layout of each display, kept fresh by the character windows while editing.
+    var layouts: [String: WorldLayout] = [:]
+
+    var onExit: (_ toDashboard: Bool) -> Void = { _ in }
+    /// New Year's Eve: try midnight out now (the scene is saved, the editor closes, the countdown jumps to 5 s).
+    var onTestMidnight: () -> Void = {}
+    var onSummonStorm: () -> Void = {}
+    var onEggHunt: () -> Void = {}
+    var onCupid: () -> Void = {}
+    var onSpooks: () -> Void = {}
+    var onRainbow: () -> Void = {}
+    var onGulls: () -> Void = {}
+
+    @ObservationIgnored private var overlays: [EditorOverlay] = []
+    @ObservationIgnored private var palette: NSPanel?
+
+    var objects: [WorldObject] { draft.world }
+
+    func begin(_ theme: Theme) {
+        guard !isEditing else { return }
+        self.theme = theme
+        saved = ThemeStore.shared.config(theme)
+        draft = saved
+        isEditing = true
+        held = nil; selection = nil
+        DesktopIcons.shared.start() // lamps hang from folders
+        overlays = NSScreen.screens.map { EditorOverlay(screen: $0) }
+        overlays.forEach { $0.orderFrontRegardless() }
+        showPalette()
+        NSApp.activate()
+        overlays.first?.makeKey()
+    }
+
+    func save() {
+        guard let theme else { return }
+        ThemeStore.shared.save(draft, for: theme)
+        saved = draft
+    }
+
+    /// Leaves editing. Unsaved changes are kept only when `save` is true.
+    func finish(save: Bool, toDashboard: Bool = false) {
+        guard isEditing else { return }
+        if save { self.save() } else { ThemeStore.shared.preview(saved) }
+        isEditing = false
+        held = nil; selection = nil
+        DesktopIcons.shared.stop()
+        overlays.forEach { $0.close() }; overlays = []
+        palette?.close(); palette = nil
+        onExit(toDashboard)
+    }
+
+    func layout(for screen: String) -> WorldLayout? { layouts[screen] }
+
+    /// Keeps the scene on the desktop as a named preset (with a picture of it).
+    func saveAsPreset(named name: String) {
+        guard let theme else { return }
+        let screen = (NSScreen.main ?? NSScreen.screens[0]).localizedName
+        PresetStore.shared.save(name: name, theme: theme, config: draft, layout: layouts[screen])
+        Sound.play(.sparkle, volume: 0.6)
+    }
+
+    // MARK: Editing
+
+    func place(_ item: WorldItem, at p: CGPoint, on screen: NSScreen) {
+        Sound.play(.pop, volume: 0.6)
+        guard let layout = layouts[screen.localizedName] else { return }
+        guard let spot = anchor(for: item.kind, at: p, in: layout, screen: screen) else { return } // a lamp needs a folder
+        var object = WorldObject(kind: item.kind, anchor: spot, height: item.height)
+        if object.anchor.kind == .island, let island = draft.world.first(where: { $0.id.uuidString == object.anchor.key }),
+           let h = WorldArt.heightOnIsland(item.kind, islandHeight: island.height) {
+            object.height = h // a house on an island is built at the island's scale
+        }
+        draft.world.append(object)
+        selection = object.id
+    }
+
+    func move(_ id: UUID, to p: CGPoint, on screen: NSScreen) {
+        guard let layout = layouts[screen.localizedName], let i = draft.world.firstIndex(where: { $0.id == id }) else { return }
+        if let spot = anchor(for: draft.world[i].kind, at: p, in: layout, screen: screen, ignoring: id) { draft.world[i].anchor = spot }
+    }
+
+    func resize(_ id: UUID, by factor: Double) {
+        guard let i = draft.world.firstIndex(where: { $0.id == id }) else { return }
+        draft.world[i].height = min(max(draft.world[i].height * factor, 16), 600)
+    }
+
+    func remove(_ id: UUID) {
+        Sound.play(.swoosh, volume: 0.4)
+        // An island takes what stands on it; a firework takes its fuses.
+        draft.world.removeAll { $0.id == id || $0.anchor.key == id.uuidString || WorldLayout.isFuse($0, to: id) }
+        if selection == id { selection = nil }
+    }
+
+    /// The folder a lamp near `p` would hang from (within reach of the pointer).
+    static func folder(near p: CGPoint, in layout: WorldLayout) -> (name: String, picture: CGRect)? {
+        layout.folders.map { f in (f, hypot(max(f.picture.minX - p.x, 0, p.x - f.picture.maxX), max(f.picture.minY - p.y, 0, p.y - f.picture.maxY))) }
+            .filter { $0.1 < 60 }.min { $0.1 < $1.1 }?.0
+    }
+
+    /// Islands float where they are put; lamps hang from the nearest folder; everything else drops onto the surface
+    /// below the pointer.
+    func anchor(for kind: String, at p: CGPoint, in layout: WorldLayout, screen: NSScreen, ignoring: UUID? = nil) -> WorldAnchor? {
+        let size = screen.frame.size
+        if WorldArt.isHanging(kind) {
+            return Self.folder(near: p, in: layout).map { WorldAnchor(kind: .icon, key: $0.name, screen: screen.localizedName, x: 0) }
+        }
+        if WorldArt.isIsland(kind) {
+            return WorldAnchor(kind: .free, screen: screen.localizedName, x: Double(p.x / size.width), y: Double(p.y / size.height))
+        }
+        // Put right on a surface (or just above it): it stands there. Anywhere else: it stays exactly where it
+        // was put (a person there falls to whatever is below once the editing is done).
+        let candidates = layout.surfaces.filter { if case .island(let id) = $0.kind { return id != ignoring } else { return true } }
+        let near = candidates.filter { s in
+            p.x >= min(s.from.x, s.to.x) && p.x <= max(s.from.x, s.to.x) && p.y - s.y(at: p.x) > -16 && p.y - s.y(at: p.x) < 28
+        }.min { abs(p.y - $0.y(at: p.x)) < abs(p.y - $1.y(at: p.x)) }
+        guard let surface = near else {
+            return WorldAnchor(kind: .free, screen: screen.localizedName, x: Double(p.x / size.width), y: Double(p.y / size.height))
+        }
+        return WorldAnchor(kind: surface.anchorKind, key: surface.key, screen: screen.localizedName, x: surface.fraction(of: p.x))
+    }
+
+    // MARK: Christmas lights
+
+    /// Where a click at `p` ties an end of a string of lights: a file or folder, the top edge of a widget, window,
+    /// the Dock or an island, the side of the screen — or right there.
+    static func snapEnd(_ p: CGPoint, in layout: WorldLayout, screen: NSScreen) -> (anchor: WorldAnchor, point: CGPoint, label: String?) {
+        let name = screen.localizedName, size = screen.frame.size
+        func gap(_ r: CGRect) -> CGFloat { hypot(max(r.minX - p.x, 0, p.x - r.maxX), max(r.minY - p.y, 0, p.y - r.maxY)) }
+        if let icon = layout.icons.map({ ($0, gap($0.picture)) }).filter({ $0.1 < 16 }).min(by: { $0.1 < $1.1 })?.0 {
+            return (WorldAnchor(kind: .icon, key: icon.name, screen: name, x: 0),
+                    CGPoint(x: icon.picture.midX, y: icon.picture.maxY - 5), "“\(icon.name)”")
+        }
+        let edge = layout.surfaces.filter { s in
+            p.x >= min(s.from.x, s.to.x) - 4 && p.x <= max(s.from.x, s.to.x) + 4 && abs(s.y(at: p.x) - p.y) < 12
+        }.min { abs($0.y(at: p.x) - p.y) < abs($1.y(at: p.x) - p.y) }
+        if let s = edge {
+            let f = s.fraction(of: p.x)
+            let label: String
+            switch s.kind {
+            case .widget: label = "Widget"
+            case .window(let w): label = w.owner
+            case .dock: label = "Dock"
+            case .island: label = "Flying island"
+            case .floor: label = "Screen bottom"
+            }
+            return (WorldAnchor(kind: s.anchorKind, key: s.key, screen: name, x: f), s.point(at: f), label)
+        }
+        var q = p, label: String?
+        if p.x < 22 { q.x = 0; label = "Screen edge" } else if p.x > size.width - 22 { q.x = size.width; label = "Screen edge" }
+        return (WorldAnchor(kind: .free, screen: name, x: Double(q.x / size.width), y: Double(q.y / size.height)), q, label)
+    }
+
+    /// First click: ties the first end. Second click: hangs the string (⇧ goes on from its end to string another).
+    func tieLights(at p: CGPoint, on screen: NSScreen, keepGoing: Bool) {
+        guard let layout = layouts[screen.localizedName] else { return }
+        let end: (anchor: WorldAnchor, point: CGPoint)
+        if Lights.isFuse(held?.kind ?? "") { // a fuse is tied from one firework to another
+            guard let tied = WorldLayout.fuseEnd(at: p, in: layout, screen: screen) else { return }
+            end = tied
+        } else {
+            let snap = Self.snapEnd(p, in: layout, screen: screen)
+            end = (snap.anchor, snap.point)
+        }
+        guard let start = lightsStart, start.screen == screen.localizedName else {
+            lightsStart = (end.anchor, end.point, screen.localizedName)
+            return
+        }
+        guard hypot(start.point.x - end.point.x, start.point.y - end.point.y) > 12 else { return } // same spot twice
+        var object = WorldObject(kind: held?.kind ?? Lights.kind, anchor: start.anchor, height: 40)
+        object.anchor2 = end.anchor
+        object.cord = Double(Lights.cordLength(span: hypot(end.point.x - start.point.x, end.point.y - start.point.y)))
+        draft.world.append(object)
+        selection = object.id
+        Sound.play(.sparkle, volume: 0.5)
+        if keepGoing { lightsStart = (end.anchor, end.point, screen.localizedName) } else { lightsStart = nil; held = nil }
+    }
+
+    /// Re-ties one end of a string of lights.
+    func moveEnd(_ id: UUID, second: Bool, to p: CGPoint, on screen: NSScreen) {
+        guard let layout = layouts[screen.localizedName], let i = draft.world.firstIndex(where: { $0.id == id }) else { return }
+        let end = Self.snapEnd(p, in: layout, screen: screen).anchor
+        if second { draft.world[i].anchor2 = end } else { draft.world[i].anchor = end }
+        // Re-hung by hand: a cord of the right length for its new span.
+        if let a = layout.end(draft.world[i].anchor)?.point, let b = draft.world[i].anchor2.flatMap({ layout.end($0)?.point }) {
+            draft.world[i].cord = Double(Lights.cordLength(span: hypot(b.x - a.x, b.y - a.y)))
+        }
+    }
+
+    // MARK: Palette
+
+    private func showPalette() {
+        let screen = NSScreen.main ?? NSScreen.screens[0]
+        let size = CGSize(width: 820, height: 200)
+        let dockTop = WindowTracker.shared.dockFrame.map { $0.maxY - screen.frame.minY } ?? (screen.visibleFrame.minY - screen.frame.minY)
+        let origin = CGPoint(x: screen.frame.midX - size.width / 2, y: screen.frame.minY + max(dockTop, 0) + 12)
+        let panel = PalettePanel(contentRect: CGRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel],
+                                 backing: .buffered, defer: false)
+        panel.level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) + 1)
+        panel.isOpaque = false
+        panel.backgroundColor = .clear
+        panel.hasShadow = true
+        panel.isReleasedWhenClosed = false
+        panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        let host = NSHostingController(rootView: PaletteView())
+        host.sizingOptions = [] // keep the panel's own size
+        panel.contentViewController = host
+        panel.setFrame(CGRect(origin: origin, size: size), display: false)
+        panel.orderFrontRegardless()
+        palette = panel
+    }
+}
+
+private final class PalettePanel: NSPanel {
+    override var canBecomeKey: Bool { true }
+}
+
+extension WorldLayout {
+    static func below(_ p: CGPoint, in surfaces: [WorldSurface]) -> WorldSurface? {
+        surfaces.filter { s in
+            p.x >= min(s.from.x, s.to.x) && p.x <= max(s.from.x, s.to.x) && s.y(at: p.x) <= p.y + 14
+        }.max { $0.y(at: p.x) < $1.y(at: p.x) }
+    }
+}
+
+// MARK: - The editing layer over one display
+
+/// Transparent, above app windows but below the Dock (so the Dock stays usable): shows where things can stand,
+/// the item being placed and the selection, and handles the mouse and keys.
+final class EditorOverlay: NSPanel {
+    let target: NSScreen
+    private let canvas: EditorCanvas
+
+    init(screen: NSScreen) {
+        target = screen
+        canvas = EditorCanvas(frame: CGRect(origin: .zero, size: screen.frame.size), screen: screen)
+        super.init(contentRect: screen.frame, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        level = NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.dockWindow)) - 1)
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = false
+        isReleasedWhenClosed = false
+        acceptsMouseMovedEvents = true
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+        contentView = canvas
+        setFrame(screen.frame, display: false)
+    }
+
+    override var canBecomeKey: Bool { true }
+    override func constrainFrameRect(_ frameRect: NSRect, to screen: NSScreen?) -> NSRect { frameRect }
+    func refresh() { canvas.needsDisplay = true }
+}
+
+private final class EditorCanvas: NSView {
+    private let screen: NSScreen
+    private var pointer: CGPoint?
+    private var dragging: UUID?
+    private var draggingEnd: (id: UUID, second: Bool)?
+    private var grabOffset: CGVector = .zero
+    private var refreshTimer: Timer?
+
+    init(frame: CGRect, screen: NSScreen) {
+        self.screen = screen
+        super.init(frame: frame)
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .activeAlways, .inVisibleRect], owner: self))
+        // Windows move under the editor (the user may un-minimise one from the Dock): keep the outlines current.
+        refreshTimer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.needsDisplay = true }
+        }
+    }
+
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
+
+    override func removeFromSuperview() { refreshTimer?.invalidate(); super.removeFromSuperview() }
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    private var editor: WorldEditor { WorldEditor.shared }
+    private var layout: WorldLayout? { editor.layout(for: screen.localizedName) }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let ctx = NSGraphicsContext.current?.cgContext else { return }
+        // An invisible film over the whole desktop: macOS sends clicks on fully transparent pixels straight through
+        // to whatever is below (the desktop, which then hides all windows). This keeps every click, drag and
+        // scroll in Theme Studio.
+        ctx.setFillColor(CGColor(gray: 0, alpha: 0.012))
+        ctx.fill(bounds)
+        guard let layout else { return }
+        // While something is dragged out of the palette, the pointer is wherever that drag is.
+        let pointer: CGPoint? = editor.paletteDrag.map { CGPoint(x: $0.x - screen.frame.minX, y: $0.y - screen.frame.minY) }
+            .flatMap { bounds.contains($0) ? $0 : nil } ?? (editor.paletteDrag == nil ? self.pointer : nil)
+        let accent = NSColor.controlAccentColor
+        let draggedKind = dragging.flatMap { id in editor.objects.first { $0.id == id }?.kind }
+        let lamp = WorldArt.isHanging(editor.held?.kind ?? "") || WorldArt.isHanging(draggedKind ?? "")
+        let stringing = Lights.isString(editor.held?.kind ?? "")
+        if lamp { // only the folder it would hang from
+            if let p = pointer, let f = WorldEditor.folder(near: p, in: layout) {
+                let r = f.picture.insetBy(dx: -5, dy: -5)
+                ctx.addPath(CGPath(roundedRect: r, cornerWidth: 10, cornerHeight: 10, transform: nil))
+                ctx.setStrokeColor(accent.withAlphaComponent(0.9).cgColor); ctx.setLineWidth(2.5)
+                ctx.setShadow(offset: .zero, blur: 8, color: accent.withAlphaComponent(0.8).cgColor)
+                ctx.strokePath()
+                ctx.setShadow(offset: .zero, blur: 0, color: nil)
+                label("Hang it on \(f.name)", at: CGPoint(x: r.minX, y: r.maxY + 6))
+            } else if layout.folders.isEmpty {
+                label(DesktopIcons.shared.available ? "Lamps hang from folders on the desktop — there are none here"
+                                                    : "Lamps hang from folders: allow Accessibility in Settings to see them",
+                      at: CGPoint(x: (pointer?.x ?? 40) + 14, y: (pointer?.y ?? 40) + 14))
+            }
+        }
+        // the selection
+        if let id = editor.selection, let string = layout.lights.first(where: { $0.object.id == id }) {
+            ctx.addPath(Lights.path(string.a, string.b, cord: string.object.cord.map { CGFloat($0) })); ctx.setStrokeColor(accent.withAlphaComponent(0.55).cgColor)
+            ctx.setLineWidth(9); ctx.setLineCap(.round); ctx.strokePath()
+            for end in [string.a, string.b] { knot(ctx, at: end, accent) }
+            let mid = Lights.point(string.a, string.b, 0.5).p
+            label("Drag an end to move it · triple-click or Delete to remove", at: CGPoint(x: mid.x - 150, y: mid.y - 34))
+        } else if let id = editor.selection, let p = layout.placed.first(where: { $0.object.id == id }) {
+            let r = p.frame.insetBy(dx: -6, dy: -6)
+            let path = CGPath(roundedRect: r, cornerWidth: 8, cornerHeight: 8, transform: nil)
+            ctx.addPath(path); ctx.setStrokeColor(accent.cgColor); ctx.setLineWidth(2); ctx.setLineDash(phase: 0, lengths: [6, 4]); ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+            label("Drag to move · scroll to resize · triple-click or Delete to remove", at: CGPoint(x: r.minX, y: r.maxY + 6))
+        }
+        // Christmas lights: where the pointer would tie an end, and the string as it will hang
+        if stringing, let p = pointer {
+            let snap = WorldEditor.snapEnd(p, in: layout, screen: screen)
+            if let start = editor.lightsStart, start.screen == screen.localizedName {
+                Lights.draw(ctx, from: start.point, to: snap.point, alpha: 0.9, kind: editor.held?.kind ?? Lights.kind)
+                knot(ctx, at: start.point, accent)
+            }
+            knot(ctx, at: snap.point, accent)
+            label(snap.label ?? (editor.lightsStart == nil ? "Click where the lights start" : "Click where they end"),
+                  at: CGPoint(x: snap.point.x + 12, y: snap.point.y + 10))
+        }
+        // the item being placed, at the spot it would land
+        if let item = editor.held, !stringing, let p = pointer, let art = WorldArt.art(item.kind) {
+            let size = CGSize(width: item.height * art.aspect, height: item.height)
+            var base = p
+            if lamp, let f = WorldEditor.folder(near: p, in: layout) {
+                let hook = WorldLayout.lampHook(f.picture)
+                base = CGPoint(x: hook.x, y: hook.y - WorldArt.lampString)
+                ctx.setStrokeColor(CGColor(srgbRed: 24 / 255, green: 22 / 255, blue: 40 / 255, alpha: 0.7)); ctx.setLineWidth(1.1)
+                ctx.move(to: hook); ctx.addLine(to: base); ctx.strokePath()
+            }
+            if !WorldArt.isIsland(item.kind), !lamp,
+               let a = editor.anchor(for: item.kind, at: p, in: layout, screen: screen), a.kind != .free,
+               let s = layout.surface(for: a) { base = s.point(at: a.x) } // snaps onto the surface it's near
+            let r = CGRect(x: base.x - size.width * art.base.x, y: base.y - size.height * art.base.y, width: size.width, height: size.height)
+            ctx.setAlpha(0.7); ctx.draw(art.image, in: r); ctx.setAlpha(1)
+        }
+    }
+
+    /// A tie point of a string of lights.
+    private func knot(_ ctx: CGContext, at p: CGPoint, _ accent: NSColor) {
+        ctx.setFillColor(NSColor.white.cgColor)
+        ctx.fillEllipse(in: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
+        ctx.setStrokeColor(accent.cgColor); ctx.setLineWidth(2.5)
+        ctx.strokeEllipse(in: CGRect(x: p.x - 5, y: p.y - 5, width: 10, height: 10))
+    }
+
+    private func label(_ text: String, at p: CGPoint) {
+        let attributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 11, weight: .semibold), .foregroundColor: NSColor.white]
+        let s = NSAttributedString(string: text, attributes: attributes)
+        let r = CGRect(origin: p, size: s.size()).insetBy(dx: -6, dy: -3)
+        NSColor.black.withAlphaComponent(0.6).setFill()
+        NSBezierPath(roundedRect: r, xRadius: 6, yRadius: 6).fill()
+        s.draw(at: p)
+    }
+
+    // MARK: Mouse and keys
+
+    override func mouseMoved(with event: NSEvent) {
+        pointer = convert(event.locationInWindow, from: nil)
+        if editor.held != nil { needsDisplay = true }
+    }
+
+    override func mouseDown(with event: NSEvent) {
+        window?.makeKey()
+        let p = convert(event.locationInWindow, from: nil)
+        if Lights.isString(editor.held?.kind ?? "") {
+            editor.tieLights(at: p, on: screen, keepGoing: event.modifierFlags.contains(.shift))
+            return
+        }
+        if let item = editor.held {
+            editor.place(item, at: p, on: screen)
+            if !event.modifierFlags.contains(.shift) { editor.held = nil } // ⇧ keeps placing more of the same
+            return
+        }
+        // Strings of lights: grab an end of the selected one, or pick one by its wire.
+        if let id = editor.selection, let string = layout?.lights.first(where: { $0.object.id == id }) {
+            if hypot(string.a.x - p.x, string.a.y - p.y) < 10 { draggingEnd = (id, false); return }
+            if hypot(string.b.x - p.x, string.b.y - p.y) < 10 { draggingEnd = (id, true); return }
+        }
+        if let string = layout?.lights.last(where: { s in
+            (0...40).contains { i in let q = Lights.point(s.a, s.b, CGFloat(i) / 40).p; return hypot(q.x - p.x, q.y - p.y) < 8 }
+        }) {
+            if event.clickCount >= 3 { editor.remove(string.object.id); needsDisplay = true; return } // triple click: gone
+            editor.selection = string.object.id
+            needsDisplay = true
+            return
+        }
+        if let hit = layout?.placed.last(where: { $0.frame.insetBy(dx: -4, dy: -4).contains(p) }) {
+            if event.clickCount >= 3 { // triple click: gone
+                editor.remove(hit.object.id)
+                dragging = nil
+                needsDisplay = true
+                return
+            }
+            editor.selection = hit.object.id
+            dragging = hit.object.id
+            grabOffset = CGVector(dx: hit.base.x - p.x, dy: hit.base.y - p.y)
+        } else {
+            editor.selection = nil
+        }
+        needsDisplay = true
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        let p = convert(event.locationInWindow, from: nil)
+        pointer = p
+        if let end = draggingEnd {
+            editor.moveEnd(end.id, second: end.second, to: p, on: screen)
+            needsDisplay = true
+            return
+        }
+        guard let id = dragging else { return }
+        editor.move(id, to: CGPoint(x: p.x + grabOffset.dx, y: p.y + grabOffset.dy + 10), on: screen)
+        needsDisplay = true
+    }
+
+    override func mouseUp(with event: NSEvent) { dragging = nil; draggingEnd = nil; needsDisplay = true }
+
+    override func scrollWheel(with event: NSEvent) {
+        guard let id = editor.selection else { return }
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaY * 0.004 : event.scrollingDeltaY * 0.04
+        editor.resize(id, by: 1 + delta)
+        needsDisplay = true
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let key = event.charactersIgnoringModifiers?.lowercased()
+        if key == "s", !event.modifierFlags.intersection([.command, .control]).isEmpty { editor.save(); return }
+        switch event.keyCode {
+        case 53: // Esc
+            if editor.lightsStart != nil { editor.lightsStart = nil }
+            else if editor.held != nil { editor.held = nil } else { editor.selection = nil }
+        case 51, 117: // Delete, Forward Delete
+            if let id = editor.selection { editor.remove(id) }
+        default:
+            super.keyDown(with: event)
+        }
+        needsDisplay = true
+    }
+}
+
+// MARK: - Palette
+
+private struct PaletteView: View {
+    @Bindable private var editor = WorldEditor.shared
+    @State private var category: WorldCategory = {
+        #if DEBUG // dev aid: `--palette People` opens the palette on that category
+        if let i = CommandLine.arguments.firstIndex(of: "--palette"), i + 1 < CommandLine.arguments.count,
+           let c = WorldCategory(rawValue: CommandLine.arguments[i + 1]) { return c }
+        #endif
+        return .buildings
+    }()
+    @State private var showSettings = false
+    @State private var naming = false
+    @State private var presetName = ""
+
+    private var hint: String {
+        guard let held = editor.held else { return "Drag things onto the desktop — or click one, then click where it goes." }
+        if Lights.isFuse(held.kind) {
+            return editor.lightsStart == nil ? "Click a firework to tie the fuse to"
+                                             : "Now click the next firework · ⇧-click to keep going · Esc to stop"
+        }
+        if Lights.isString(held.kind) {
+            return editor.lightsStart == nil ? "Click where the string starts: a widget, folder, window or the screen's edge."
+                                             : "Now click where they end · ⇧-click to string more · Esc to stop"
+        }
+        return "Click to place it · ⇧-click to place more · Esc to stop"
+    }
+
+    /// The palette's categories for this theme (only those it has things in) and the things in the chosen one.
+    private var themeItems: [WorldItem] {
+        WorldItem.items(for: editor.theme).filter { $0.kind != WorldArt.santa || WeatherSettings.shared.santaUnlocked }
+    }
+    private var shownCategories: [WorldCategory] {
+        WorldCategory.allCases.filter { c in themeItems.contains { $0.category == c } }
+    }
+    private var shownItems: [WorldItem] { themeItems.filter { $0.category == category } }
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Image(systemName: editor.theme?.symbol ?? "snowflake").foregroundStyle(.tint)
+                Text("\(editor.theme?.title ?? "") — Theme Studio").font(.headline)
+                Text(hint)
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer()
+                Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
+                    .popover(isPresented: $showSettings) { SettingsPopover().padding(14).frame(width: 300) }
+                Button { presetName = ""; naming = true } label: { Label("Save as Preset…", systemImage: "square.and.arrow.down.on.square") }
+                    .help("Keep this scene: it will be in the Dashboard under Presets")
+                    .alert("Save as Preset", isPresented: $naming) {
+                        TextField("Name", text: $presetName)
+                        Button("Save") { editor.saveAsPreset(named: presetName) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("Give this scene a name. You'll find it in the Dashboard under Presets.")
+                    }
+                if editor.theme == .summer {
+                    Button { editor.onGulls() } label: { Label("Seagulls", systemImage: "bird.fill") }
+                        .help("A flock of seagulls glides over now.")
+                }
+                if editor.theme == .stPatrick {
+                    Button { editor.onRainbow() } label: { Label("Rainbow", systemImage: "rainbow") }
+                        .help("A rainbow across the sky now, and the leprechaun jigging along the Dock.")
+                }
+                if editor.theme == .halloween {
+                    Button { editor.onSpooks() } label: { Label("Spooky", systemImage: "moon.stars.fill") }
+                        .help("The witch flies across the moon now, and a ghost drifts through.")
+                }
+                if editor.theme == .valentine {
+                    Button { editor.onCupid() } label: { Label("Cupid", systemImage: "heart.fill") }
+                        .help("Cupid flies past now and shoots his arrows: whoever he hits falls in love.")
+                }
+                if editor.theme == .easter {
+                    Button { editor.onEggHunt() } label: { Label("Egg Hunt", systemImage: "hare.fill") }
+                        .help("The Easter Bunny hops past now and hides eggs for you to find.")
+                }
+                if editor.theme == .rain {
+                    Button { editor.onSummonStorm() } label: { Label("Storm", systemImage: "cloud.bolt.rain.fill") }
+                        .help("Zeus comes down on his cloud and throws his thunderbolts, then Poseidon rises on a wave.")
+                }
+                if editor.theme == .newYear {
+                    Button { editor.onTestMidnight() } label: { Label("Test Midnight", systemImage: "sparkles") }
+                        .help("The countdown jumps to 5 seconds and midnight happens now: fireworks and gifts. Open all the gifts to end the test.")
+                }
+                Button("Dashboard") { editor.finish(save: true, toDashboard: true) }
+                Button("Cancel") { editor.finish(save: false) }
+                Button("Save") { editor.finish(save: true) }
+                    .keyboardShortcut("s", modifiers: .command)
+                    .buttonStyle(.borderedProminent)
+            }
+            HStack(spacing: 8) {
+                VStack(spacing: 4) {
+                    ForEach(shownCategories) { c in
+                        Button { category = c } label: {
+                            Label(c.rawValue, systemImage: c.symbol).frame(width: 96, alignment: .leading)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.vertical, 3).padding(.horizontal, 6)
+                        .background(category == c ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
+                    }
+                }
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(shownItems) { item in
+                            VStack(spacing: 3) {
+                                if let art = WorldArt.art(item.kind) {
+                                    Image(decorative: art.image, scale: 1).resizable().aspectRatio(contentMode: .fit).frame(height: 54)
+                                }
+                                Text(item.title).font(.caption2)
+                            }
+                            .frame(width: 84, height: 82)
+                            .background(editor.held?.kind == item.kind ? Color.accentColor.opacity(0.3) : Color.primary.opacity(0.06),
+                                        in: RoundedRectangle(cornerRadius: 10))
+                            .contentShape(RoundedRectangle(cornerRadius: 10))
+                            .onTapGesture { editor.held = editor.held?.kind == item.kind ? nil : item }
+                            .gesture(DragGesture(minimumDistance: 4) // drag it out onto the desktop
+                                .onChanged { _ in editor.dragFromPalette(item) }
+                                .onEnded { _ in editor.dropFromPalette() })
+                        }
+                    }
+                }
+                if let id = editor.selection {
+                    Button(role: .destructive) { editor.remove(id) } label: { Label("Remove", systemImage: "trash") }
+                }
+            }
+        }
+        .controlSize(.small)
+        .padding(12)
+        .frame(width: 820, height: 200)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.15)))
+    }
+}
+
+/// The theme's settings, live while editing.
+private struct SettingsPopover: View {
+    @Bindable private var editor = WorldEditor.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if editor.theme == .halloween {
+                Text("Spooky").font(.headline)
+                Toggle("Bats (they scatter from the pointer)", isOn: $editor.draft.bats)
+                Toggle("The witch and ghosts drop by", isOn: $editor.draft.spooks)
+                Toggle("Cobwebs in window & widget corners", isOn: $editor.draft.cobwebs)
+                Text("Click a ghost to make it vanish, a web to tear it down, a pumpkin to snuff or light its candle. See the witch and a ghost now:")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button { editor.onSpooks() } label: { Label("Spooky", systemImage: "moon.stars.fill") }
+                    .buttonStyle(.borderedProminent)
+            }
+            if editor.theme == .valentine {
+                Text("Love").font(.headline)
+                Toggle("Cupid flies by and shoots his arrows", isOn: $editor.draft.cupid)
+                Text("Whoever he hits falls in love and goes looking for someone; when they meet, they walk on hand in hand. See him now:")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button { editor.onCupid() } label: { Label("Cupid", systemImage: "heart.fill") }
+                    .buttonStyle(.borderedProminent)
+            }
+            if editor.theme == .easter {
+                Text("Spring").font(.headline)
+                Toggle("Grass & flowers grow on windows, widgets & Dock", isOn: $editor.draft.grass)
+                Toggle("The Easter Bunny hides eggs to find", isOn: $editor.draft.eggHunt)
+                Text("Now and then the bunny hops past and hides eggs. Start a hunt now:")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button { editor.onEggHunt() } label: { Label("Egg Hunt", systemImage: "hare.fill") }
+                    .buttonStyle(.borderedProminent)
+            }
+            if editor.theme == .rain {
+                Text("Weather").font(.headline)
+                HStack { Text("Intensity").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.intensity, in: 0...1) }
+                HStack { Text("Wind").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.wind, in: -1...1) }
+                Toggle("Windows, widgets & Dock get wet", isOn: $editor.draft.accumulation)
+                Toggle("Thunderstorms", isOn: $editor.draft.storms)
+                Toggle("Widgets rust in the rain", isOn: $editor.draft.rust)
+                Text("Now and then Zeus and Poseidon drop by. See them now:")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button { editor.onSummonStorm() } label: { Label("Summon the Storm", systemImage: "cloud.bolt.rain.fill") }
+                    .buttonStyle(.borderedProminent)
+            }
+            if editor.theme == .summer {
+                Text("Summer").font(.headline)
+                Toggle("Seagulls glide over now and then", isOn: $editor.draft.gulls)
+                Text("Click the beach ball to kick it, the crab to make it scuttle.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button { editor.onGulls() } label: { Label("Seagulls", systemImage: "bird.fill") }
+                    .buttonStyle(.borderedProminent)
+            }
+            if editor.theme == .stPatrick {
+                Text("Shamrocks").font(.headline)
+                HStack { Text("Amount").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.intensity, in: 0...1) }
+                HStack { Text("Wind").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.wind, in: -1...1) }
+                Toggle("Rainbows and the leprechaun", isOn: $editor.draft.leprechaun)
+                Button { editor.onRainbow() } label: { Label("Rainbow", systemImage: "rainbow") }
+                    .buttonStyle(.borderedProminent)
+            }
+            if editor.theme == .thanksgiving {
+                Text("Falling Leaves").font(.headline)
+                HStack { Text("Amount").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.intensity, in: 0...1) }
+                HStack { Text("Wind").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.wind, in: -1...1) }
+                Text("Click a leaf pile to kick the leaves up.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+            if editor.theme?.weather == .snow { // only Christmas has weather that falls and piles up
+                Text("Weather").font(.headline)
+                Picker("Snow falls", selection: $editor.draft.snowInFront) {
+                    Text("In front of open windows").tag(true)
+                    Text("Behind open windows").tag(false)
+                }
+                HStack { Text("Intensity").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.intensity, in: 0...1) }
+                HStack { Text("Wind").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.wind, in: -1...1) }
+                Toggle("Snow piles up on windows, widgets & Dock", isOn: $editor.draft.accumulation)
+                Toggle("Drifts slowly melt", isOn: $editor.draft.melting)
+            }
+            if editor.theme == .christmas {
+                Toggle("Christmas frame around the screen", isOn: $editor.draft.christmasFrame)
+                Toggle("Files & folders sometimes freeze", isOn: $editor.draft.frost)
+            }
+            if editor.theme == .newYear {
+                Text("Midnight").font(.headline)
+                DisclosureGroup {
+                    TimeZonePicker(selection: Bindable(WeatherSettings.shared).newYearZone, done: {})
+                        .frame(height: 300)
+                } label: {
+                    Text("Time zone: \(TimeZonePicker.city(WeatherSettings.shared.newYearZone))")
+                }
+                Text("See New Year happen now: the countdown jumps to its last 5 seconds, every firework you've put out goes off and the gifts drop. Open all the gifts and everything is back to normal.")
+                    .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                Button {
+                    editor.onTestMidnight()
+                } label: {
+                    Label("Test Midnight", systemImage: "sparkles")
+                }
+                .buttonStyle(.borderedProminent)
+            }
+            if editor.theme?.hasWorld == true {
+                Text("Screen").font(.headline)
+                Toggle("Dress the menu bar & Dock when a window fills the screen", isOn: Bindable(WeatherSettings.shared).screenBars)
+            }
+            Divider()
+            Text("Sound").font(.headline)
+            SoundControls()
+        }
+        .toggleStyle(.switch)
+    }
+}

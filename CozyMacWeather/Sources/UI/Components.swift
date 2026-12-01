@@ -39,7 +39,7 @@ struct UnlockPanel: View {
             Button {
                 license.openCheckout()
             } label: {
-                Label("Unlock Unlimited — $1 for your first month", systemImage: "lock.open.fill")
+                Label("Unlock Unlimited — $5 for your first month", systemImage: "lock.open.fill")
                     .frame(maxWidth: .infinity)
             }
             .buttonStyle(.borderedProminent)

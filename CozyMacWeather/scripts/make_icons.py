@@ -4,6 +4,7 @@
     python3 scripts/make_icons.py
 
   Support/AppIcon.icns                          logo on a frosty macOS squircle (all sizes, via iconutil)
+  Sources/Resources/Sprites/app/AppIcon.png     512 px copy, used as the Dock icon when running unbundled
   Sources/Resources/Sprites/app/MenuBarIcon.png 36x36 template (18 pt @2x): the logo's silhouette with the
                                                 screen cut out and the glowing window kept, which still
                                                 reads at menu bar size where the full-colour logo does not.
@@ -75,6 +76,7 @@ def main() -> None:
     menu_bar_icon(cut).save(out / "MenuBarIcon.png", optimize=True)
 
     big = app_icon(cut)
+    big.resize((512, 512), Image.LANCZOS).save(out / "AppIcon.png", optimize=True)  # Dock icon under `swift run`
     with tempfile.TemporaryDirectory() as tmp:
         iconset = Path(tmp) / "AppIcon.iconset"
         iconset.mkdir()

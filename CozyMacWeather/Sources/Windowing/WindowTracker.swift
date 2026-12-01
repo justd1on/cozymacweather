@@ -9,6 +9,9 @@ struct TrackedWindow {
     var velocity: CGVector = .zero
     /// A desktop widget rather than an app window.
     var isWidget = false
+    /// Owning app's name and the window's title (titles may be empty without Screen Recording permission).
+    var owner = ""
+    var title = ""
 }
 
 /// Shared, throttled cache of on-screen window geometry and the Dock frame.
@@ -48,15 +51,39 @@ final class WindowTracker {
         }
     }
 
+    private var polling = false
+
+    /// Reads the window list on a utility queue (bridging every on-screen window costs real time) and publishes
+    /// the result on the main thread.
     private func poll() {
         timer?.invalidate()
+        guard !polling else { return }
+        polling = true
+        let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
+        let widgetHost = Self.widgetHostPID()
+        let me = ProcessInfo.processInfo.processIdentifier
+        let wantsDock = CACurrentMediaTime() - lastDockUpdate > 10
+        DispatchQueue.global(qos: .utility).async {
+            let list = Self.readWindows(primaryHeight: primaryHeight, widgetHost: widgetHost, me: me)
+            let dock = wantsDock ? Self.accessibilityDockFrame(primaryHeight: primaryHeight) : nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { WindowTracker.shared.finishPoll(list, exactDock: dock, refreshedDock: wantsDock) }
+            }
+        }
+    }
+
+    private func finishPoll(_ list: [TrackedWindow], exactDock: CGRect?, refreshedDock: Bool) {
+        polling = false
+        #if DEBUG // dev aid: `--no-windows` (promo shots) — a desktop with no app windows or widgets on it
+        let list = CommandLine.arguments.contains("--no-windows") ? [] : list
+        #endif
         let now = CACurrentMediaTime()
         let dt = max(now - lastPoll, 0.016)
         lastPoll = now
 
         let previous = Dictionary(windows.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
         var moved = false
-        windows = Self.fetchWindows()
+        windows = list
         for i in windows.indices {
             guard let old = previous[windows[i].id] else { continue }
             let frame = windows[i].frame
@@ -64,10 +91,11 @@ final class WindowTracker {
             if frame != old { moved = true }
         }
 
-        if now - lastDockUpdate > 2 {
+        if refreshedDock {
             lastDockUpdate = now
-            if let exact = Self.accessibilityDockFrame() {
-                (dockFrame, dockIsExact) = (exact, true)
+            if let exactDock {
+                // Accessibility reports the icon list; the Dock's glass plate sits about a tenth of its height lower.
+                (dockFrame, dockIsExact) = (exactDock.offsetBy(dx: 0, dy: -(exactDock.height * 0.108).rounded()), true)
             } else {
                 (dockFrame, dockIsExact) = (Self.estimatedDockFrame(), false)
             }
@@ -75,6 +103,7 @@ final class WindowTracker {
 
         generation += 1
         onUpdate?()
+        guard isActive else { return }
         // Poll quickly while something is being dragged so carried snow follows the window smoothly.
         if moved { fastUntil = now + 1 }
         timer = Timer.scheduledTimer(withTimeInterval: now < fastUntil ? 0.05 : 0.5, repeats: false) { _ in
@@ -82,12 +111,15 @@ final class WindowTracker {
         }
     }
 
+    /// Current windows, read synchronously (Theme Studio's snapshot of the desktop).
     static func fetchWindows() -> [TrackedWindow] {
-        guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]],
-              let primaryHeight = NSScreen.screens.first?.frame.height else { return [] }
-        let me = ProcessInfo.processInfo.processIdentifier
-        let widgetHost = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui")
-            .first?.processIdentifier
+        readWindows(primaryHeight: NSScreen.screens.first?.frame.height ?? 0, widgetHost: widgetHostPID(),
+                    me: ProcessInfo.processInfo.processIdentifier)
+    }
+
+    nonisolated static func readWindows(primaryHeight: CGFloat, widgetHost: pid_t?, me: pid_t) -> [TrackedWindow] {
+        guard primaryHeight > 0,
+              let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
 
         var windows: [TrackedWindow] = [], widgets: [TrackedWindow] = []
         for info in list {
@@ -97,31 +129,46 @@ final class WindowTracker {
                   let id = info[kCGWindowNumber as String] as? CGWindowID,
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
+            let app = info[kCGWindowOwnerName as String] as? String ?? "", title = info[kCGWindowName as String] as? String ?? ""
             if layer == 0, rect.width >= 80, rect.height >= 40 {
                 // Regular app windows; this skips the menu bar, Dock, wallpaper and our own overlays.
-                windows.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight)))
+                windows.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight), owner: app, title: title))
             } else if layer < 0, owner == widgetHost, rect.width >= 60, rect.height >= 60 {
                 // Desktop widgets live in Notification Center's process, on a layer just above the wallpaper.
-                widgets.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight), isWidget: true))
+                // The widget's window has a transparent 8 pt margin (its shadow) around the visible card.
+                widgets.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight).insetBy(dx: 8, dy: 8), isWidget: true,
+                                             owner: app, title: title))
             }
         }
         return windows + widgets
     }
 
+    private static var widgetHost: (pid: pid_t?, checked: CFTimeInterval) = (nil, -100)
+
+    /// Notification Center draws the desktop widgets. Looking a process up is costly, so it's cached for 10 s.
+    private static func widgetHostPID() -> pid_t? {
+        let now = CACurrentMediaTime()
+        if now - widgetHost.checked > 10 {
+            widgetHost = (NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui")
+                .first?.processIdentifier, now)
+        }
+        return widgetHost.pid
+    }
+
     /// CoreGraphics global rects have a top-left origin with y down; AppKit's is bottom-left with y up.
-    static func flip(_ rect: CGRect, primaryHeight: CGFloat) -> CGRect {
+    nonisolated static func flip(_ rect: CGRect, primaryHeight: CGFloat) -> CGRect {
         CGRect(x: rect.minX, y: primaryHeight - rect.maxY, width: rect.width, height: rect.height)
     }
 
     // MARK: Dock
 
     /// Exact frame of the Dock's icon list, available only when the user granted Accessibility access.
-    private static func accessibilityDockFrame() -> CGRect? {
+    nonisolated private static func accessibilityDockFrame(primaryHeight: CGFloat) -> CGRect? {
         guard AXIsProcessTrusted(),
-              let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first,
-              let primaryHeight = NSScreen.screens.first?.frame.height else { return nil }
+              let dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first else { return nil }
 
         let app = AXUIElementCreateApplication(dock.processIdentifier)
+        AXUIElementSetMessagingTimeout(app, 0.1) // a busy Dock (genie, Mission Control) must not stall anything
         var children: CFTypeRef?
         guard AXUIElementCopyAttributeValue(app, kAXChildrenAttribute as CFString, &children) == .success,
               let list = (children as? [AXUIElement])?.first else { return nil }

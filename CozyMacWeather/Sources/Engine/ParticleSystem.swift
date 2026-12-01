@@ -1,6 +1,14 @@
 import CoreGraphics
 import simd
 
+/// The world's physics constants, shared by everything that falls, flies or swings (snow, characters, shovels,
+/// lamps, ice). The world is a cartoon scaled ~3x faster than real life (1 m ≈ 28 pt), consistently.
+enum Physics {
+    static let g: Float = 900                 // pt/s²
+    static let grainTerminal: Float = 70      // a few flakes / powder knocked loose: drifts down like snowfall
+    static let clumpTerminal: Float = 250     // a packed lump
+}
+
 struct Particle {
     var pos: SIMD2<Float>
     var vel: SIMD2<Float>
@@ -11,10 +19,19 @@ struct Particle {
     var depth: Float = 1   // 0 = far/small/slow, 1 = near/large/fast
     var age: Float = 0     // negative = waiting to appear (meteors)
     var kind: WeatherMode
+    /// Snow it carries, added exactly to whatever it lands on (0: a snowflake of the weather; < 0: just spray, it
+    /// adds nothing). Snow moved around the world is never created or lost.
+    var mass: Float = 0
+    /// Air drag (1/s, linear): falls at g/drag at most. 0: a thrown lump flying a clean ballistic arc.
+    var drag: Float = 0
 
-    /// A ballistic particle (spray, shaken-off snow, clump, drip) that dies when it lands.
-    static func debris(_ kind: WeatherMode, at pos: SIMD2<Float>, velocity: SIMD2<Float>, size: Float) -> Particle {
-        Particle(pos: pos, vel: velocity, size: size, age: 1, kind: kind)
+    /// A particle (spray, shaken-off snow, clump, drip) that flies and falls under gravity and dies when it lands.
+    /// Light grains drift down slowly like snowfall, lumps fall faster; `ballistic` ones ignore the air.
+    static func debris(_ kind: WeatherMode, at pos: SIMD2<Float>, velocity: SIMD2<Float>, size: Float,
+                       mass: Float = -1, ballistic: Bool = false) -> Particle {
+        let terminal = size < 2.5 ? Physics.grainTerminal : Physics.clumpTerminal
+        return Particle(pos: pos, vel: velocity, size: size, age: 1, kind: kind, mass: mass,
+                        drag: ballistic || kind == .rain ? 0 : Physics.g / terminal)
     }
 
     var instance: Instance {
@@ -23,11 +40,13 @@ struct Particle {
         switch kind {
         case .snow:
             return Instance(a: [pos.x, pos.y, size, rot], b: [1, fade * (0.45 + 0.55 * depth), phase, id])
+        case .confetti, .clear: // a little paper rectangle (it flips over in the shader)
+            return Instance(a: [pos.x, pos.y, size, rot], b: [0.5, fade * (0.6 + 0.4 * depth), phase, id])
         case .rain:
             let stretch = min(max(length(vel) / 85, 1.5), 19)
             return Instance(a: [pos.x, pos.y, size, atan2(vel.y, vel.x)],
                             b: [stretch, fade * (0.35 + 0.45 * depth), phase, id])
-        case .blossom, .leaves, .dandelions:
+        case .blossom, .leaves, .dandelions, .shamrocks:
             return Instance(a: [pos.x, pos.y, size, rot], b: [1, fade * (0.75 + 0.25 * depth), phase, id])
         case .fireflies:
             return Instance(a: [pos.x, pos.y, size, 0], b: [1, fade, phase, id])
@@ -46,6 +65,8 @@ struct Instance {
 
     static let snowDrift: Float = 8
     static let waterFilm: Float = 9
+    static let snowDriftSoft: Float = 17 // a drift slice on a rounded corner: no rim line
+    static let spark: Float = 20         // a firework spark (light)
     static let snowball: Float = 10
     static let snowman: Float = 11
     static let plow: Float = 12
@@ -66,6 +87,10 @@ final class ParticleSystem {
     private(set) var mode: WeatherMode = .snow
     private(set) var particles: [Particle] = []
     private(set) var debris: [Particle] = []
+    /// New Year's Eve fireworks (only while it's the weather).
+    let fireworks = Fireworks()
+    /// The New Year's Eve theme is on (set by the renderer each frame).
+    var fireworksOn = false
     /// Weather emitted by user-drawn clouds: moves like normal weather but is never respawned.
     private(set) var extras: [Particle] = []
     private var time: Float = 0
@@ -87,6 +112,10 @@ final class ParticleSystem {
         var cursorVelocity = lastCursor.map { (cursor - $0) / max(dt, 0.001) } ?? .zero
         if length(cursorVelocity) > 2500 { cursorVelocity = normalize(cursorVelocity) * 2500 }
         lastCursor = cursor
+        // The pointer is an invisible ball: snow lying on the edges gives way to it (see `Surface.push`), and
+        // falling snow bounces off it.
+        let ball = AccumulationBins.ball(at: cursor)
+        let hits = plow && (mode == .snow || mode == .rain)
 
         // New particles appear anywhere and fade in, so intensity changes never produce visible bands.
         if particles.count > target { particles.removeLast(particles.count - target) }
@@ -95,15 +124,16 @@ final class ParticleSystem {
         for i in particles.indices {
             let old = particles[i].pos
             step(&particles[i], dt: dt, wind: wind, cursor: cursor, cursorVelocity: cursorVelocity)
+            if hits { bounce(&particles[i], off: ball, velocity: cursorVelocity, keepVelocity: true) }
             let p = particles[i]
-            let landed = collects && bins.land(from: old, to: p.pos, kind: p.kind, size: p.size)
+            let landed = collects && bins.land(from: old, to: p.pos, kind: p.kind, size: p.size, depth: p.depth)
             if landed || isGone(p) { particles[i] = spawn(wind: wind, atTop: true) }
         }
 
         for i in extras.indices {
             let old = extras[i].pos
             step(&extras[i], dt: dt, wind: wind, cursor: cursor, cursorVelocity: cursorVelocity)
-            if accumulate && bins.land(from: old, to: extras[i].pos, kind: extras[i].kind, size: extras[i].size) {
+            if accumulate && bins.land(from: old, to: extras[i].pos, kind: extras[i].kind, size: extras[i].size, depth: extras[i].depth) {
                 extras[i].age = -1
             }
         }
@@ -111,23 +141,39 @@ final class ParticleSystem {
 
         for i in debris.indices {
             var p = debris[i]
-            p.vel.y -= 600 * dt
-            p.vel.x *= 1 - min(dt * 1.5, 1)
-            p.vel.y = max(p.vel.y, p.kind == .rain ? -1100 : -(120 + p.size * 40))
+            if p.drag > 0 {
+                // Exact linear-drag step towards the moving air (it drifts with the wind like the snowfall) at
+                // terminal speed g/drag — the same at any frame rate.
+                let e = exp(-p.drag * dt)
+                let air = SIMD2<Float>(wind * 56, -Physics.g / p.drag)
+                p.vel = p.vel * e + air * (1 - e)
+            } else {
+                p.vel.y -= Physics.g * dt
+            }
+            if p.kind == .rain { p.vel.y = max(p.vel.y, -1100) }
             let old = p.pos
             p.pos += p.vel * dt
-            if accumulate && bins.land(from: old, to: p.pos, kind: p.kind, size: p.size) { p.age = -1 }
+            if plow { bounce(&p, off: ball, velocity: cursorVelocity, keepVelocity: false) }
+            if accumulate && bins.land(from: old, to: p.pos, kind: p.kind, size: p.size, mass: p.mass) { p.age = -1 }
             debris[i] = p
         }
         debris.removeAll { $0.age < 0 || $0.pos.y < -20 || $0.pos.x < -50 || $0.pos.x > bounds.x + 50 }
 
         // Melt fast when accumulation is off or the weather no longer produces snow.
         let melt: Float = !accumulate ? 4 : mode == .rain ? 0.15 : mode != .snow ? 0.5 : melting ? 0.03 : 0
-        bins.update(dt: dt, melt: melt, cursor: plow && length(cursorVelocity) > 200 ? cursor : nil,
-                    cursorVelocity: cursorVelocity)
+        bins.update(dt: dt, melt: melt, ball: plow ? ball : nil, ballVelocity: cursorVelocity)
 
+        fireworks.update(dt: dt, enabled: fireworksOn, bounds: bounds)
         debris += bins.released.prefix(max(Self.maxDebris - debris.count, 0))
         bins.released.removeAll(keepingCapacity: true)
+    }
+
+    /// Something thrown into the air that adds nothing where it lands (foam, confetti from a burst balloon).
+    func spray(_ particle: Particle) {
+        guard debris.count < Self.maxDebris else { return }
+        var p = particle
+        p.mass = -1
+        debris.append(p)
     }
 
     func emit(_ particle: Particle) {
@@ -158,15 +204,20 @@ final class ParticleSystem {
         p.age += dt
         switch p.kind {
         case .snow:
+            // A slow drift from side to side plus the quick flutter of a tumbling flake (~1.5 s).
             let sway = sin(time * (0.5 + p.depth * 0.7) + p.phase) * 22 * (0.4 + p.depth)
+                + sin(time * 4.2 + p.phase * 3.1) * 5 * (0.5 + p.depth)
             p.vel.x = wind * 70 * (0.3 + p.depth) + sway
             p.rot += p.spin * dt
+
+        case .confetti, .clear:
+            break // (a burst of confetti is debris: it flies under gravity, not as weather)
 
         case .rain:
             p.vel.x += (wind * 380 * (0.6 + 0.4 * p.depth) - p.vel.x) * min(dt * 2, 1)
 
-        case .blossom, .leaves, .dandelions:
-            let leaves = p.kind == .leaves
+        case .blossom, .leaves, .dandelions, .shamrocks:
+            let leaves = p.kind == .leaves || p.kind == .shamrocks
             // Leaves get periodic gusts; everything relaxes toward wind + sway, so cursor kicks fade out naturally.
             let gust: Float = leaves ? 1 + 0.9 * max(sin(time * 0.35) * sin(time * 0.13 + 1), 0) : 1
             let (fall, sway, push): (Float, Float, Float) =
@@ -210,6 +261,20 @@ final class ParticleSystem {
         p.pos += p.vel * dt
     }
 
+    /// Something inside the pointer's ball is put back on its surface; a lump of snow also bounces off it (a
+    /// little — snow is soft) and is carried along by a moving ball. A falling flake just slips round it
+    /// (`keepVelocity`: its fall is its own, set every frame).
+    private func bounce(_ p: inout Particle, off ball: SIMD2<Float>, velocity v: SIMD2<Float>, keepVelocity: Bool) {
+        let d = p.pos - ball, r = AccumulationBins.ballRadius
+        let dist = length(d)
+        guard dist < r else { return }
+        let normal = dist > 0.001 ? d / dist : SIMD2<Float>(0, 1)
+        p.pos = ball + normal * (r + 0.3)
+        guard !keepVelocity else { return }
+        let into = dot(p.vel - v, normal)
+        if into < 0 { p.vel -= normal * into * 1.25 }
+    }
+
     /// The cursor's motion kicks nearby light particles along and sets them tumbling.
     private func turbulence(_ p: inout Particle, cursor: SIMD2<Float>, velocity cv: SIMD2<Float>, radius: Float, dt: Float) {
         let d = length(p.pos - cursor)
@@ -230,6 +295,9 @@ final class ParticleSystem {
         case .snow:
             return Particle(pos: [x, y], vel: [0, -(22 + 58 * depth)], size: 1.4 + 3.4 * depth * depth,
                             spin: .random(in: -1...1), depth: depth, kind: .snow)
+        case .confetti, .clear: // (never asked for: no theme rains these)
+            return Particle(pos: [x, y], vel: [0, -(28 + 40 * depth)], size: 2.0 + 2.2 * depth,
+                            spin: .random(in: -4...4), depth: depth, kind: .confetti)
         case .rain:
             return Particle(pos: [x, y], vel: [wind * 380, -(900 + 700 * depth)],
                             size: 0.8 + 0.6 * depth, depth: depth, kind: .rain)
@@ -239,6 +307,9 @@ final class ParticleSystem {
         case .leaves:
             return Particle(pos: [x, y], vel: [wind * 80, -50], size: 6.5 + 5.5 * depth,
                             spin: .random(in: -3...3), depth: depth, kind: .leaves)
+        case .shamrocks:
+            return Particle(pos: [x, y], vel: [wind * 80, -50], size: 6 + 4.5 * depth,
+                            spin: .random(in: -3...3), depth: depth, kind: .shamrocks)
         case .dandelions:
             return Particle(pos: [x, y], vel: [wind * 60, -10], size: 7 + 5 * depth,
                             spin: .random(in: -0.3...0.3), depth: depth, kind: .dandelions)

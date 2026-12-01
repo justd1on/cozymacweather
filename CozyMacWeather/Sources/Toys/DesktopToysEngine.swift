@@ -57,6 +57,10 @@ final class DesktopToysEngine {
     private var cursor: SIMD2<Float> = .zero
 
     private var grab: Grab?
+    #if DEBUG
+    private var debugSnowman = false
+    static let launch = CACurrentMediaTime()
+    #endif
     private var dragVelocity: SIMD2<Float> = .zero
     private var lastDrag: (pos: SIMD2<Float>, time: TimeInterval)?
 
@@ -88,7 +92,23 @@ final class DesktopToysEngine {
             || rollableSurface(at: p) != nil
     }
 
-    func mouseDown(at p: SIMD2<Float>, time: TimeInterval) {
+    func mouseDown(at p: SIMD2<Float>, time: TimeInterval, clicks: Int = 1) {
+        if clicks >= 3, !isDrawing { // a triple click takes a snowman, snowball, tree… or cloud away
+            if let i = toys.lastIndex(where: { $0.contains(p) }) {
+                let id = toys[i].id
+                toys.remove(at: i)
+                for j in toys.indices where toys[j].restsOn == id { toys[j].restsOn = nil } // whatever sat on it falls
+                grab = nil
+                Sound.play(.swoosh, volume: 0.4)
+                return
+            }
+            if let cloud = clouds.last(where: { $0.contains(p) }) {
+                removeCloud(cloud.id)
+                grab = nil
+                Sound.play(.swoosh, volume: 0.4)
+                return
+            }
+        }
         lastDrag = (p, time)
         dragVelocity = .zero
         cursor = p
@@ -159,11 +179,12 @@ final class DesktopToysEngine {
         clouds[i].intensity = min(max(clouds[i].intensity + amount, 0.05), 1)
     }
 
+    /// Any snowy surface (the Dock, the ground, a window or widget top, an island) under the pointer.
     private func rollableSurface(at p: SIMD2<Float>) -> (SurfaceID, Float)? {
-        for id in [SurfaceID.dock, .floor] {
-            guard let s = bins.surfaces[id], s.present, let i = s.bin(at: p.x), s.visible[i], s.snow[i] >= 5,
-                  p.y >= s.origin.y - 2, p.y <= s.origin.y + s.snow[i] + 3 else { continue }
-            return (id, s.origin.y + s.snow[i] * 0.6)
+        for (id, s) in bins.surfaces where s.present && !s.hangs {
+            guard let i = s.bin(at: p.x), s.visible[i], s.snow[i] >= 4,
+                  p.y >= s.base(i) - 2, p.y <= s.base(i) + s.snow[i] + 4 else { continue }
+            return (id, s.base(i) + s.snow[i] * 0.6)
         }
         return nil
     }
@@ -196,6 +217,16 @@ final class DesktopToysEngine {
         }
         if grab == nil { self.cursor = cursor }
         handleRequests(now: now)
+        #if DEBUG // dev aid: `--build-snowman <s>` drops three balls (big, middle, small) onto each other on the Dock
+        if isPrimary, !debugSnowman, let i = CommandLine.arguments.firstIndex(of: "--build-snowman"), i + 1 < CommandLine.arguments.count,
+           let at = Double(CommandLine.arguments[i + 1]), now - Self.launch > at, let dock = bins.surfaces[.dock] {
+            debugSnowman = true
+            let x = dock.origin.x + 300
+            for (k, r) in [Float(16), 11, 7].enumerated() {
+                toys.append(Toy(id: newID(), kind: .snowball, radius: r, pos: [x, dock.origin.y + 40 + Float(k) * 60]))
+            }
+        }
+        #endif
         for i in toys.indices {
             if case .toy(let id, _) = grab, id == toys[i].id { continue }
             step(i, dt: dt)
@@ -219,6 +250,7 @@ final class DesktopToysEngine {
                 t.rot -= t.vel.x * dt / t.radius
                 t.support = support
             }
+            if bins.onHold(support.id) { return } // its surface dropped out for a moment: wait right there
             guard let surface = bins.surfaces[support.id],
                   let y = bins.restingHeight(on: support.id, at: surface.origin.x + support.dx) else {
                 // Window moved out from under it, closed or minimized: gravity takes over.
@@ -239,7 +271,7 @@ final class DesktopToysEngine {
         }
 
         let old = t.pos
-        t.vel.y -= 900 * dt
+        t.vel.y -= Physics.g * dt
         t.pos += t.vel * dt
         t.rot += t.spin * dt
 
@@ -254,6 +286,15 @@ final class DesktopToysEngine {
             return
         }
 
+        if t.pos.y < -2, let floor = bins.surfaces[.floor] { // fell past everything (behind the Dock): the nearest open ground
+            let b = floor.bin(at: t.pos.x) ?? 0
+            let open = floor.visible.indices.filter { floor.visible[$0] }.min { abs($0 - b) < abs($1 - b) } ?? b
+            t.pos = [floor.x(open), floor.base(open)]
+            t.support = Support(id: .floor, dx: t.pos.x - floor.origin.x)
+            t.vel = .zero; t.spin = 0
+            if t.kind != .snowball { t.rot = 0 }
+            return
+        }
         if let hit = bins.support(from: old, to: t.pos), let surface = bins.surfaces[hit.id] {
             t.pos.y = hit.y
             t.support = Support(id: hit.id, dx: t.pos.x - surface.origin.x)
@@ -271,11 +312,17 @@ final class DesktopToysEngine {
     private func buildSnowmen() {
         guard toys.filter({ $0.kind == .snowman }).count < Self.maxSnowmen else { return }
         for bottom in toys where bottom.kind == .snowball && bottom.support != nil {
+            // Only the right way up: the biggest at the bottom, the smallest on top.
             guard let middle = toys.first(where: { $0.restsOn == bottom.id }),
-                  let head = toys.first(where: { $0.restsOn == middle.id }) else { continue }
+                  let head = toys.first(where: { $0.restsOn == middle.id }),
+                  middle.radius < bottom.radius * 0.97, head.radius < middle.radius * 0.97 else { continue }
             let ids: Set = [bottom.id, middle.id, head.id]
             toys.removeAll { ids.contains($0.id) }
-            toys.append(Toy(id: newID(), kind: .snowman, radius: bottom.radius, pos: bottom.pos, support: bottom.support))
+            var man = Toy(id: newID(), kind: .snowman, radius: bottom.radius, pos: bottom.pos, support: bottom.support)
+            man.middle = middle.radius
+            man.head = head.radius
+            toys.append(man)
+            Sound.play(.sparkle, volume: 0.6)
             return
         }
     }
@@ -374,18 +421,7 @@ final class DesktopToysEngine {
     }
 
     private func updatePlow(dt: Float) {
-        guard var p = plow else {
-            plowCooldown -= dt
-            guard plowCooldown <= 0 else { return }
-            if meanSnow(.dock) > 9 {
-                startPlow(on: .dock)
-            } else if meanSnow(.floor) > 16 {
-                startPlow(on: .floor)
-            } else {
-                plowCooldown = 1 // re-check once a second
-            }
-            return
-        }
+        guard var p = plow else { return } // only when asked for: the user places snowplows in Theme Studio
         guard let surface = bins.surfaces[p.surface], surface.present else {
             plow = nil
             return
@@ -396,10 +432,11 @@ final class DesktopToysEngine {
         for dx in stride(from: Float(-6), through: 6, by: Surface.binWidth) {
             let taken = bins.take(from: p.surface, at: blade + dx, fraction: 1)
             guard taken > 0.4 else { continue }
-            for _ in 0..<min(Int(taken / 3) + 1, 3) {
+            let pieces = min(Int(taken / 3) + 1, 3)
+            for _ in 0..<pieces {
                 bins.released.append(.debris(.snow, at: [blade + p.direction * 4, surface.origin.y + .random(in: 0...max(taken, 2))],
                                              velocity: [p.direction * .random(in: 60...180), .random(in: 80...240)],
-                                             size: .random(in: 1.4...2.6)))
+                                             size: .random(in: 1.4...2.6), mass: taken / Float(pieces)))
             }
         }
         if p.x < p.from - p.margin - 1 || p.x > p.to + p.margin + 1 {

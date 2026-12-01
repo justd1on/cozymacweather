@@ -1,4 +1,5 @@
 import AppKit
+import ApplicationServices
 import Carbon.HIToolbox
 import SwiftUI
 
@@ -6,14 +7,58 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private var dashboard: NSWindow?
-    private var studio: NSWindow?
-    private var studioModel: StudioModel?
     private var upgrade: NSWindow?
+    private var celebration: NSWindow?
     private var overlays: OverlayWindowManager!
     private var hotKeys: [EventHotKeyRef?] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Bundle.main.bundleIdentifier == nil, let icon = AppResource.image("Sprites/app/AppIcon.png", points: 512) {
+            NSApp.applicationIconImage = icon // unbundled `swift run`: the .app gets it from AppIcon.icns
+        }
+        NSApp.mainMenu = mainMenu()
         overlays = OverlayWindowManager()
+        WorldEditor.shared.onTestMidnight = { [weak self] in // Theme Studio's "Test Midnight": leave the editor, watch it happen
+            WorldEditor.shared.finish(save: true)
+            self?.overlays.startMidnightTest()
+        }
+        WorldEditor.shared.onGulls = { [weak self] in // Theme Studio's "Seagulls": a flock over now
+            WorldEditor.shared.finish(save: true)
+            self?.overlays.sendGulls()
+        }
+        WorldEditor.shared.onRainbow = { [weak self] in // Theme Studio's "Rainbow": the rainbow and the leprechaun now
+            WorldEditor.shared.finish(save: true)
+            self?.overlays.showRainbow()
+        }
+        WorldEditor.shared.onSpooks = { [weak self] in // Theme Studio's "Spooky": the witch and a ghost now
+            WorldEditor.shared.finish(save: true)
+            self?.overlays.summonSpooks()
+        }
+        WorldEditor.shared.onCupid = { [weak self] in // Theme Studio's "Cupid": he flies past now
+            WorldEditor.shared.finish(save: true)
+            self?.overlays.callCupid()
+        }
+        WorldEditor.shared.onEggHunt = { [weak self] in // Theme Studio's "Egg Hunt": the bunny comes now
+            WorldEditor.shared.finish(save: true)
+            self?.overlays.startEggHunt()
+        }
+        WorldEditor.shared.onSummonStorm = { [weak self] in // Theme Studio's "Summon the Storm": Zeus and Poseidon now
+            WorldEditor.shared.finish(save: true)
+            self?.overlays.summonStorm()
+        }
+        // The theme's wallpaper is only on the desktop while a theme plays (it is given back on quit). Left over from
+        // a crash or a forced quit: the user's own comes back now.
+        if let theme = WeatherSettings.shared.effectiveTheme { WallpaperManager.apply(theme) }
+        else if WeatherSettings.shared.changesWallpaper { WallpaperManager.restoreOriginal() }
+        // macOS sets wallpapers per Space: a Space visited later may still show the theme's.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let s = WeatherSettings.shared
+                if s.changesWallpaper, s.effectiveTheme == nil || s.isPaused { WallpaperManager.restoreOriginal() }
+            }
+        }
+        WallpaperManager.prewarmThumbnails()
+        WallpaperManager.protectOnExit()
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.autosaveName = "CozyMacWeather"
@@ -31,11 +76,139 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         registerHotKeys()
         observeSystem()
+        Sound.updateMusic()
+        NotificationCenter.default.addObserver(forName: .santaUnlocked, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.celebrateSanta() }
+        }
+        for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification,
+                     NSWindow.didBecomeKeyNotification, NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification,
+                     NSWindow.didDeminiaturizeNotification, NSApplication.didUnhideNotification, NSApplication.didHideNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.scheduleShowcase() }
+            }
+        }
 
         // The menu bar icon can be hidden behind the notch on a crowded menu bar, so always greet with the dashboard,
         // and on the free tier put the Unlimited offer in front of it.
         showDashboard()
         if !LicenseManager.shared.isPro { showUpgrade() }
+
+        #if DEBUG
+        // Dev aid: `--capture-widgets <dir>`: each desktop widget's own window (to measure its real shape), then quits.
+        if let i = CommandLine.arguments.firstIndex(of: "--capture-widgets"), i + 1 < CommandLine.arguments.count {
+            let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) {
+                FileHandle.standardError.write("dock \(String(describing: WindowTracker.shared.dockFrame))\n".data(using: .utf8)!)
+                for w in WindowTracker.shared.windows where w.isWidget || CommandLine.arguments.contains("--all-windows") {
+                    FileHandle.standardError.write("widget \(w.id) \(w.owner) \(w.frame)\n".data(using: .utf8)!)
+                    captureWindow(id: w.id, to: dir.appendingPathComponent("widget-\(w.id).png"))
+                }
+                NSApp.terminate(nil)
+            }
+        }
+        // Dev aid: `--weather-series <dir> <start> <step> <count>` saves the weather layer again and again (to watch motion).
+        if let i = CommandLine.arguments.firstIndex(of: "--weather-series"), i + 4 < CommandLine.arguments.count,
+           let start = Double(CommandLine.arguments[i + 2]), let step = Double(CommandLine.arguments[i + 3]),
+           let count = Int(CommandLine.arguments[i + 4]) {
+            let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            for k in 0..<count {
+                DispatchQueue.main.asyncAfter(deadline: .now() + start + step * Double(k)) { [weak self] in
+                    guard let window = self?.overlays.weatherWindows.first else { return }
+                    captureWindow(window, to: dir.appendingPathComponent(String(format: "s_%03d.png", k)))
+                    if k == count - 1 { NSApp.terminate(nil) }
+                }
+            }
+        }
+        // Dev aid: `--list-desktop-icons` prints what Accessibility shows of the desktop, then quits.
+        if CommandLine.arguments.contains("--list-desktop-icons") {
+            DesktopIcons.shared.dump()
+            NSApp.terminate(nil)
+        }
+        // Dev aid: `--capture-upgrade <png> <seconds>` opens the Unlimited offer, saves it and quits.
+        if let i = CommandLine.arguments.firstIndex(of: "--capture-upgrade"), i + 2 < CommandLine.arguments.count,
+           let seconds = Double(CommandLine.arguments[i + 2]) {
+            let url = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            showUpgrade()
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                if let window = self.upgrade { captureWindow(window, to: url) }
+                NSApp.terminate(nil)
+            }
+        }
+        // Dev aid: `--capture-dashboard <png> <seconds>` opens the Dashboard, saves it and quits
+        // (`--scrolled` scrolls the themes down first).
+        if let i = CommandLine.arguments.firstIndex(of: "--capture-dashboard"), i + 2 < CommandLine.arguments.count,
+           let seconds = Double(CommandLine.arguments[i + 2]) {
+            let url = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            NewYearGifts.shared.loadSamples()
+            showDashboard()
+            if CommandLine.arguments.contains("--show-coupons") { DashboardState.shared.showCoupons = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                if let window = self.dashboard { captureWindow(window, to: url) }
+                if let sheet = self.dashboard?.attachedSheet {
+                    captureWindow(sheet, to: url.deletingPathExtension().appendingPathExtension("sheet.png"))
+                    DashboardState.shared.showCoupons = false
+                    self.dashboard?.endSheet(sheet) // an open sheet would hold up quitting
+                }
+                NSApp.terminate(nil)
+            }
+        }
+        // Dev aid: `--capture-editor <dir> <seconds>` opens Theme Studio (without touching other apps' windows),
+        // then saves the editing layer and the palette and quits.
+        if let i = CommandLine.arguments.firstIndex(of: "--capture-editor"), i + 2 < CommandLine.arguments.count,
+           let seconds = Double(CommandLine.arguments[i + 2]) {
+            let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1])
+            WorldEditor.shared.begin(WeatherSettings.shared.theme ?? .christmas) // `-theme newYear` edits that one
+            WorldEditor.shared.selection = WorldEditor.shared.objects.first?.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+                for (n, window) in NSApp.windows.enumerated() where window.isVisible && window is NSPanel && window.level.rawValue > NSWindow.Level.floating.rawValue {
+                    captureWindow(window, to: dir.appendingPathComponent("editor-\(n).png"))
+                }
+                if let world = self.overlays.characterWindows.first { captureWindow(world, to: dir.appendingPathComponent("editor-world.png")) }
+                let main = (NSScreen.main ?? NSScreen.screens[0]).localizedName // the preset picture, without saving one
+                if let png = PresetStore.thumbnail(theme: .christmas, layout: WorldEditor.shared.layouts[main]) {
+                    try? png.write(to: dir.appendingPathComponent("preset-thumbnail.png"))
+                }
+                NSApp.terminate(nil)
+            }
+        }
+        // Dev aid: `--capture-characters <png> <seconds>` calls Santa, then saves the characters layer and quits.
+        if let i = CommandLine.arguments.firstIndex(of: "--capture-characters"), i + 2 < CommandLine.arguments.count,
+           let seconds = Double(CommandLine.arguments[i + 2]) {
+            let path = CommandLine.arguments[i + 1]
+            CharacterEngine.summonRequested = true
+            if let knock = CommandLine.arguments.firstIndex(of: "--knock-at").flatMap({ Double(CommandLine.arguments[$0 + 1]) }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + knock) { CharacterEngine.knockRequested = true }
+            }
+            if let at = CommandLine.arguments.firstIndex(of: "--pull-santa-at").flatMap({ Double(CommandLine.arguments[$0 + 1]) }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + at) { CharacterEngine.pullSantaRequested = true }
+            }
+            if let at = CommandLine.arguments.firstIndex(of: "--knock-person-at").flatMap({ Double(CommandLine.arguments[$0 + 1]) }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + at) { CharacterEngine.knockPersonRequested = true }
+            }
+            for (i, arg) in CommandLine.arguments.enumerated() where arg == "--hit-ice-at" && i + 1 < CommandLine.arguments.count {
+                if let at = Double(CommandLine.arguments[i + 1]) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + at) { Frost.hitsRequested += 1 }
+                }
+            }
+            if let at = CommandLine.arguments.firstIndex(of: "--lift-person-at").flatMap({ Double(CommandLine.arguments[$0 + 1]) }) {
+                DispatchQueue.main.asyncAfter(deadline: .now() + at) { CharacterEngine.liftPersonRequested = true }
+            }
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                if let window = self?.overlays.characterWindows.first { captureWindow(window, to: URL(fileURLWithPath: path)) }
+                // `--capture-weather <png>`: the weather and snow drifts too.
+                if let j = CommandLine.arguments.firstIndex(of: "--capture-weather"), j + 1 < CommandLine.arguments.count,
+                   let window = self?.overlays.weatherWindows.first {
+                    captureWindow(window, to: URL(fileURLWithPath: CommandLine.arguments[j + 1]))
+                }
+                NSApp.terminate(nil)
+            }
+        }
+        #endif
+    }
+
+    /// Quitting gives the user their own wallpaper back.
+    func applicationWillTerminate(_ notification: Notification) {
+        if WeatherSettings.shared.changesWallpaper { WallpaperManager.restoreOriginal() } // (off: we never changed it)
     }
 
     /// Launching the app again (Finder, Spotlight, Launchpad) while it already runs brings its window back.
@@ -74,19 +247,76 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
     }
 
+    // MARK: Main menu
+
+    private func mainMenu() -> NSMenu {
+        func item(_ title: String, _ action: Selector?, _ key: String = "", _ modifiers: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+            item.keyEquivalentModifierMask = modifiers
+            return item
+        }
+        let app = NSMenu(title: "CozyMacWeather")
+        app.addItem(item("About CozyMacWeather", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+        app.addItem(.separator())
+        let settings = item("Settings…", #selector(openSettings), ",")
+        settings.target = self
+        app.addItem(settings)
+        app.addItem(.separator())
+        app.addItem(item("Hide CozyMacWeather", #selector(NSApplication.hide(_:)), "h"))
+        app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
+        app.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:))))
+        app.addItem(.separator())
+        app.addItem(item("Quit CozyMacWeather", #selector(NSApplication.terminate(_:)), "q"))
+
+        let edit = NSMenu(title: "Edit") // so ⌘C / ⌘V work in the license key field
+        edit.addItem(item("Undo", Selector(("undo:")), "z"))
+        edit.addItem(item("Redo", Selector(("redo:")), "z", [.command, .shift]))
+        edit.addItem(.separator())
+        edit.addItem(item("Cut", #selector(NSText.cut(_:)), "x"))
+        edit.addItem(item("Copy", #selector(NSText.copy(_:)), "c"))
+        edit.addItem(item("Paste", #selector(NSText.paste(_:)), "v"))
+        edit.addItem(item("Select All", #selector(NSText.selectAll(_:)), "a"))
+
+        let window = NSMenu(title: "Window")
+        window.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
+        window.addItem(item("Close", #selector(NSWindow.performClose(_:)), "w"))
+        let dashboardItem = item("Dashboard", #selector(openDashboard), "0")
+        dashboardItem.target = self
+        window.addItem(.separator())
+        window.addItem(dashboardItem)
+        NSApp.windowsMenu = window
+
+        let bar = NSMenu()
+        for menu in [app, edit, window] {
+            let top = NSMenuItem(title: menu.title, action: nil, keyEquivalent: "")
+            top.submenu = menu
+            bar.addItem(top)
+        }
+        return bar
+    }
+
+    @objc private func openSettings() {
+        showDashboard()
+        DashboardState.shared.showSettings = true
+    }
+
+    @objc private func openDashboard() { showMainWindow() }
+
     // MARK: Windows
 
     @objc private func statusItemClicked() { toggleDashboard() }
 
-    /// Theme Studio while a session is open, otherwise the dashboard.
+    /// The dashboard, unless Theme Studio is open on the desktop (its palette is the window then).
     func showMainWindow() {
-        if let studio, studioModel != nil { focus(studio) } else { showDashboard() }
+        if WorldEditor.shared.isEditing { NSApp.activate() } else { showDashboard() }
     }
 
     /// The start screen with every theme.
     func showDashboard() {
         let window = dashboard ?? {
-            let view = DashboardView(onOpen: { [weak self] theme in self?.open(theme) })
+            let view = DashboardView(onOpen: { [weak self] theme in self?.open(theme) },
+                                     onOpenPreset: { [weak self] preset in self?.open(preset) },
+                                     onUpgrade: { [weak self] in self?.showUpgrade() })
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "CozyMacWeather"
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -103,59 +333,92 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     }
 
     /// Picking a theme puts it on the desktop (settings + wallpaper) and swaps the dashboard for Theme Studio.
+    /// A saved scene: its theme, set up as it was saved, in Theme Studio.
+    private func open(_ preset: Preset) {
+        guard let theme = Theme(rawValue: preset.theme), theme.isAvailable else { return }
+        guard theme.isFree || LicenseManager.shared.isPro else { showUpgrade(); return }
+        ThemeStore.shared.load(preset)
+        open(theme)
+    }
+
     private func open(_ theme: Theme) {
         guard theme.isAvailable else { return }
         guard theme.isFree || LicenseManager.shared.isPro else { showUpgrade(); return }
+        clearDesktop() // so the new wallpaper and weather are seen at once
         ThemeStore.shared.activate(theme)
-
-        let model = StudioModel(theme: theme)
-        studioModel = model
-        let view = StudioView(model: model, onBack: { [weak self] in self?.backToDashboard() })
-        let window = studio ?? {
-            let window = NSWindow(contentRect: CGRect(x: 0, y: 0, width: 1200, height: 780),
-                                  styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
-            window.contentMinSize = NSSize(width: 900, height: 600)
-            window.isReleasedWhenClosed = false
-            window.collectionBehavior = [.moveToActiveSpace]
-            window.delegate = self
-            window.setFrameAutosaveName("ThemeStudio")
-            if !window.setFrameUsingName("ThemeStudio") { window.center() }
-            studio = window
-            return window
-        }()
-        window.title = "\(theme.title) — Theme Studio"
-        window.contentViewController = NSHostingController(rootView: view)
-        focus(window)
         dashboard?.orderOut(nil)
+        WorldEditor.shared.onExit = { [weak self] toDashboard in
+            if toDashboard { self?.showDashboard() }
+            self?.updateShowcase()
+        }
+        WorldEditor.shared.begin(theme) // Theme Studio: edit the world right on the desktop
+        updateShowcase()
     }
 
-    private func backToDashboard() {
-        guard confirmLeavingStudio() else { return }
-        studio?.orderOut(nil)
-        studioModel = nil
-        showDashboard()
-    }
-
-    /// Unsaved changes: Save, Don't Save or Cancel. Returns whether the studio may close.
-    private func confirmLeavingStudio() -> Bool {
-        guard let model = studioModel, model.isDirty else { return true }
-        let alert = NSAlert()
-        alert.messageText = "Save changes to \(model.theme.title)?"
-        alert.informativeText = "Your desktop keeps its last saved setup if you don't save."
-        alert.addButton(withTitle: "Save")
-        alert.addButton(withTitle: "Don't Save")
-        alert.addButton(withTitle: "Cancel")
-        switch alert.runModal() {
-        case .alertFirstButtonReturn: model.save(); return true
-        case .alertSecondButtonReturn: return true
-        default: return false
+    /// Minimises every window of the other apps (needs Accessibility; without it they are hidden instead, like ⌥⌘H).
+    private func clearDesktop() {
+        guard AXIsProcessTrusted() else { NSApp.hideOtherApplications(nil); return }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let apps = NSWorkspace.shared.runningApplications
+            .filter { $0.activationPolicy == .regular && $0.processIdentifier != me && !$0.isHidden }
+            .map(\.processIdentifier)
+        DispatchQueue.global(qos: .userInitiated).async { // talking to other apps can take a moment each
+            for pid in apps {
+                let app = AXUIElementCreateApplication(pid)
+                AXUIElementSetMessagingTimeout(app, 0.5) // a hung app must not hold the others up
+                var value: CFTypeRef?
+                guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &value) == .success,
+                      let windows = value as? [AXUIElement] else { continue }
+                for window in windows { // one after another: dozens of genie animations at once stutter the whole Mac
+                    AXUIElementSetAttributeValue(window, kAXMinimizedAttribute as CFString, kCFBooleanTrue)
+                    usleep(45_000)
+                }
+            }
         }
     }
 
-    func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard sender === studio else { return true }
-        if confirmLeavingStudio() { studioModel = nil; return true }
-        return false
+    /// The easter egg: Santa was knocked into the snow and is now the user's character.
+    private func celebrateSanta() {
+        let view = SantaUnlockedView(
+            onOpenStudio: { [weak self] in
+                self?.celebration?.close()
+                self?.open(.christmas)
+            },
+            onClose: { [weak self] in self?.celebration?.close() })
+        let window = NSPanel(contentRect: CGRect(x: 0, y: 0, width: 460, height: 430),
+                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        window.contentViewController = NSHostingController(rootView: view)
+        window.isOpaque = false
+        window.backgroundColor = .clear
+        window.hasShadow = true
+        window.level = .floating
+        window.isReleasedWhenClosed = false
+        window.isMovableByWindowBackground = true
+        window.center()
+        celebration = window
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate()
+    }
+
+    private var showcaseScheduled = false
+
+    /// One Dock click sends several window events; settle them into a single update on the next turn.
+    private func scheduleShowcase() {
+        guard !showcaseScheduled else { return }
+        showcaseScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated {
+                self?.showcaseScheduled = false
+                self?.updateShowcase()
+            }
+        }
+    }
+
+    /// While CozyMacWeather is in front, lift the weather just below the backmost of our visible windows.
+    private func updateShowcase() {
+        let ours = [dashboard, upgrade].compactMap { $0 }.filter { $0.isVisible && !$0.isMiniaturized }
+        let backmost = NSApp.orderedWindows.last { ours.contains($0) }
+        overlays.showcase(below: NSApp.isActive ? backmost : nil)
     }
 
     private func focus(_ window: NSWindow) {
@@ -165,9 +428,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Menu bar icon and ⌃⌥⌘W: hide our windows (a studio draft is kept) or bring the right one back.
     func toggleDashboard() {
-        let visible = [dashboard, studio].compactMap { $0 }.filter(\.isVisible)
+        let visible = [dashboard].compactMap { $0 }.filter(\.isVisible)
         if NSApp.isActive, !visible.isEmpty {
             visible.forEach { $0.orderOut(nil) }
+            updateShowcase()
         } else {
             showMainWindow()
         }

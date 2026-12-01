@@ -67,10 +67,19 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
     let particles: ParticleSystem
     let toys: DesktopToysEngine
+    let characters: CharacterEngine
     /// The display this renderer covers, in AppKit global coordinates.
     let screenFrame: CGRect
     /// Called when the overlay should start (true) or stop (false) receiving mouse events.
     var onMouseCapture: ((Bool) -> Void)?
+    /// The characters layer takes the mouse only while the pointer is over one of them.
+    var onCharacterCapture: ((Bool) -> Void)?
+    /// Called every frame with the characters to show and the snow splats on the screen glass.
+    var onCharacters: (([ActorSprite], [ActorSprite], [PuppetFrame]) -> Void)?
+    /// The New Year countdown / greeting to show big on the screen (called when it changes).
+    var onBanner: ((String?) -> Void)?
+    private var shownBanner: String?
+    private var capturesCharacterMouse = false
 
     private let context = MetalContext.shared
     // Ring of instance buffers so the CPU never writes into a buffer the GPU is still reading.
@@ -96,6 +105,12 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         toys = DesktopToysEngine(particles: particles, bounds: bounds,
                                  anchor: [Float(notchX), Float(frame.height - menuBar)],
                                  isPrimary: screen == NSScreen.screens.first)
+        characters = CharacterEngine(particles: particles, bounds: bounds, isPrimary: screen == NSScreen.screens.first,
+                                     screenName: screen.localizedName)
+
+        if screen == NSScreen.screens.first { // one display plays the fireworks' sounds
+            particles.fireworks.onSound = { effect, volume in MainActor.assumeIsolated { Sound.play(effect, volume: volume, minGap: 0.04) } }
+        }
 
         let length = MemoryLayout<Instance>.stride * Self.maxInstances
         buffers = (0..<Self.framesInFlight).map { _ in
@@ -111,6 +126,30 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
 
+    private var charactersTime = CACurrentMediaTime()
+    #if DEBUG
+    static let launch = CACurrentMediaTime()
+    #endif
+
+    /// The characters live in their own layer above app windows and run on their own clock, so they keep going
+    /// even while macOS stops drawing the weather because maximised windows hide it.
+    func tickCharacters() {
+        let now = CACurrentMediaTime()
+        let dt = Float(min(now - charactersTime, 1.0 / 15))
+        charactersTime = now
+        particles.bins.sync(screen: screenFrame)
+        let mouse = NSEvent.mouseLocation
+        let cursor = SIMD2(Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY))
+        characters.update(dt: dt, now: now, cursor: cursor)
+        onCharacters?(characters.sprites, characters.glassSprites, characters.puppets)
+        let overCharacter = characters.wantsMouse(at: cursor)
+        if overCharacter != capturesCharacterMouse {
+            capturesCharacterMouse = overCharacter
+            onCharacterCapture?(overCharacter)
+        }
+        if particles.bins.released.count > 3000 { particles.bins.released.removeFirst(1000) } // thrown snow waits for the weather
+    }
+
     func draw(in view: MTKView) {
         let now = CACurrentMediaTime()
         let dt = Float(min(now - lastTime, 1.0 / 15))
@@ -122,12 +161,32 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         let mode = settings.effectiveMode
         let target = Int(Float(mode.baseParticles) * Float(settings.intensity) * area * (settings.isLowPower ? 0.5 : 1))
         let mouse = NSEvent.mouseLocation
-        let cursor = SIMD2(Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY))
+        var cursor = SIMD2(Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY))
+        #if DEBUG // dev aid: `--sweep-test <seconds>` sweeps a pretend pointer along the Dock top from then, for 2 s
+        if let i = CommandLine.arguments.firstIndex(of: "--sweep-test"), i + 1 < CommandLine.arguments.count,
+           let at = Double(CommandLine.arguments[i + 1]),
+           let dock = CommandLine.arguments.contains("--sweep-widget")
+               ? particles.bins.surfaces.filter({ if case .window = $0.key { return $0.value.present } else { return false } })
+                   .min(by: { $0.value.width < $1.value.width })?.value
+               : particles.bins.surfaces[.dock] {
+            let t = Float(now - Self.launch - at)
+            let speed = CommandLine.arguments.firstIndex(of: "--sweep-speed").flatMap { Float(CommandLine.arguments[$0 + 1]) } ?? 300
+            let from: Float = CommandLine.arguments.contains("--sweep-widget") ? 20 : 120
+            let span: Float = dock.width + 30 - from // off the far end, over the rounded corner
+            if t > 0, t < span / speed { cursor = [dock.origin.x + from + speed * t, dock.origin.y + 4] }
+        }
+        #endif
 
+        particles.fireworksOn = settings.effectiveTheme == .newYear
         particles.update(dt: dt, mode: mode, target: min(max(target, 0), Self.maxParticles),
                          wind: Float(settings.wind), cursor: cursor, plow: !toys.isInteracting,
                          screen: screenFrame, accumulate: settings.accumulation, melting: settings.melting)
         toys.update(dt: dt, now: now, cursor: cursor)
+
+        if particles.fireworks.banner != shownBanner {
+            shownBanner = particles.fireworks.banner
+            onBanner?(shownBanner)
+        }
 
         let wantsMouse = toys.wantsMouse(at: cursor)
         if wantsMouse != capturesMouse {
@@ -135,7 +194,9 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             onMouseCapture?(wantsMouse)
         }
 
-        inFlight.wait()
+        // Never wait for a drawable of a covered window (it may not come for a second; see OverlayWindow.refreshPause).
+        guard view.window?.occlusionState.contains(.visible) ?? false else { return }
+        guard inFlight.wait(timeout: .now()) == .success else { return } // GPU still busy: skip, don't block
         guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let commands = context.queue.makeCommandBuffer(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else {
@@ -146,8 +207,9 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         bufferIndex = (bufferIndex + 1) % Self.framesInFlight
         let buffer = buffers[bufferIndex]
         let out = buffer.contents().bindMemory(to: Instance.self, capacity: Self.maxInstances)
-        // Back to front: drifts, toys, falling weather and debris.
-        var count = particles.bins.write(into: out, capacity: Self.maxInstances)
+        // Back to front: fireworks in the sky, drifts, toys, falling weather and debris.
+        var count = particles.fireworks.write(into: out, at: 0, capacity: Self.maxInstances)
+        count = particles.bins.write(into: out, at: count, capacity: Self.maxInstances)
         count = toys.write(into: out, at: count, capacity: Self.maxInstances)
         count = particles.write(into: out, at: count, capacity: Self.maxInstances)
 
