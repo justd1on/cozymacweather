@@ -122,7 +122,7 @@ export default function Home() {
 
       <footer className="relative z-10 mt-32 border-t border-white/10 px-5 py-10 text-center text-sm text-[var(--muted)]">
         <div className="flex flex-wrap justify-center gap-6">
-          <a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:hello@cozymacweather.com">Contact</a>
+          <a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:info@cozymacweather.com">Contact</a>
         </div>
         <p className="mt-4">© {new Date().getFullYear()} CozyMacWeather. Payments are handled by Polar, our reseller and Merchant of Record.</p>
       </footer>

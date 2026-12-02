@@ -10,7 +10,7 @@ export default function Privacy() {
         <p>To draw on top of your windows the app reads where windows, widgets, the Dock and desktop icons are on screen — only their positions and sizes, never what is inside them — and this never leaves your Mac.</p>
         <p><b>Unlimited.</b> If you subscribe, the app sends your license key to Polar (our payment provider) now and then to check the subscription is still active. Your name, email and payment details are handled by Polar under its privacy policy; we see your email and order so we can help you.</p>
         <p>This website uses no cookies and no trackers.</p>
-        <p>Questions: <a className="underline" href="mailto:hello@cozymacweather.com">hello@cozymacweather.com</a></p>
+        <p>Questions: <a className="underline" href="mailto:info@cozymacweather.com">info@cozymacweather.com</a></p>
       </div>
     </main>
   );

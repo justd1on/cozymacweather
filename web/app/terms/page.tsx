@@ -13,7 +13,7 @@ export default function Terms() {
           subscription at any time: you won&apos;t be charged again, and you keep Unlimited until the end of the period you have already paid for.
           Try the free Rain theme first to see how CozyMacWeather runs on your Mac.</p>
         <p><b>The software</b> is provided as is. Your license is for your own use on your own Macs; please don&apos;t share your key.</p>
-        <p>Questions: <a className="underline" href="mailto:hello@cozymacweather.com">hello@cozymacweather.com</a></p>
+        <p>Questions: <a className="underline" href="mailto:info@cozymacweather.com">info@cozymacweather.com</a></p>
       </div>
     </main>
   );
