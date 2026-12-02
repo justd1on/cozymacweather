@@ -46,6 +46,16 @@ struct UnlockPanel: View {
             .controlSize(.large)
             .tint(.orange)
             Text(LicenseManager.priceTerms).font(.caption).foregroundStyle(.secondary)
+            Divider().padding(.vertical, 2)
+            Button {
+                license.openCheckout(family: true)
+            } label: {
+                Label("Family Pack — one key for up to 5 Macs, $10 for your first month", systemImage: "person.3.fill")
+                    .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .controlSize(.large)
+            Text(LicenseManager.familyTerms).font(.caption).foregroundStyle(.secondary)
         }
         .padding(16)
         .background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))

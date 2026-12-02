@@ -443,6 +443,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let window = upgrade ?? {
             let view = UpgradeView(
                 onUnlock: { LicenseManager.shared.openCheckout() },
+                onFamily: { LicenseManager.shared.openCheckout(family: true) },
                 onContinue: { [weak self] in self?.upgrade?.close() },
                 onHaveKey: { [weak self] in
                     self?.upgrade?.close()

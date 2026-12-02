@@ -1,11 +1,12 @@
 import SwiftUI
 
 /// The prompt shown at every launch on the free tier: a parade of themes marching past,
-/// with the offer written across it.
+/// with the two offers side by side across it — Unlimited on the left, the Family Pack on the right.
 struct UpgradeView: View {
     /// Fixed moment for snapshots; nil animates.
     var time: Double?
     var onUnlock: () -> Void = {}
+    var onFamily: () -> Void = {}
     var onContinue: () -> Void = {}
     var onHaveKey: () -> Void = {}
 
@@ -126,45 +127,26 @@ struct UpgradeView: View {
     }
 
     private var offer: some View {
-        VStack(spacing: 10) {
-            Text("COZYMACWEATHER UNLIMITED")
-                .font(.system(size: 11, weight: .heavy))
-                .tracking(3)
-                .foregroundStyle(Self.gold)
-            VStack(spacing: -4) {
-                Text("Get the Unlimited version")
-                    .font(.system(size: 34, weight: .heavy, design: .rounded))
+        VStack(spacing: 12) {
+            VStack(spacing: 3) {
+                Text("Unlock every holiday")
+                    .font(.system(size: 30, weight: .heavy, design: .rounded))
                     .foregroundStyle(.white)
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text("for only").font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.9))
-                    Text("$5")
-                        .font(.system(size: 66, weight: .black, design: .rounded))
-                        .foregroundStyle(Self.gold)
-                        .shadow(color: .orange.opacity(0.55), radius: 18)
-                    Text("the first month").font(.system(size: 28, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.9))
-                }
+                Text("Christmas, New Year's Eve and every holiday after it — desktop toys, Santa's surprises, painted backgrounds.")
+                    .font(.system(size: 12.5))
+                    .foregroundStyle(.white.opacity(0.72))
             }
             .shadow(color: .black.opacity(0.6), radius: 10, y: 3)
-            Text("Christmas, New Year's Eve and every holiday after it — desktop toys, Santa's surprises, painted backgrounds.")
-                .font(.system(size: 13))
-                .foregroundStyle(.white.opacity(0.72))
 
-            Button(action: onUnlock) {
-                Text("Unlock Unlimited for $5")
-                    .font(.system(size: 16, weight: .bold, design: .rounded))
-                    .foregroundStyle(Color(red: 0.28, green: 0.13, blue: 0.02))
-                    .padding(.horizontal, 36)
-                    .frame(height: 46)
-                    .background(Self.gold, in: Capsule())
-                    .shadow(color: .orange.opacity(0.5), radius: 14, y: 4)
+            HStack(alignment: .top, spacing: 14) {
+                PlanCard(name: "UNLIMITED", price: "$5", then: "then $10/month · cancel anytime",
+                         detail: "Every theme on your own Macs.",
+                         button: "Unlock Unlimited for $5", primary: true, action: onUnlock)
+                    .keyboardShortcut(.defaultAction)
+                PlanCard(name: "FAMILY PACK", price: "$10", then: "then $20/month · cancel anytime",
+                         detail: "One key for up to 5 Macs — share it with family and friends.",
+                         button: "Get the Family Pack for $10", primary: false, action: onFamily)
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.defaultAction)
-            .padding(.top, 4)
-
-            Text(LicenseManager.priceTerms)
-                .font(.system(size: 10.5))
-                .foregroundStyle(.white.opacity(0.5))
 
             HStack(spacing: 22) {
                 Button("Continue for free", action: onContinue).keyboardShortcut(.cancelAction)
@@ -173,10 +155,63 @@ struct UpgradeView: View {
             .buttonStyle(.plain)
             .font(.system(size: 12, weight: .medium))
             .foregroundStyle(.white.opacity(0.6))
-            .padding(.top, 2)
         }
         .multilineTextAlignment(.center)
-        .padding(.horizontal, 40)
+        .padding(.horizontal, 36)
+    }
+
+    /// One plan: its name, the first-month price, what comes after, and its button.
+    private struct PlanCard: View {
+        let name: String
+        let price: String
+        let then: String
+        let detail: String
+        let button: String
+        let primary: Bool
+        let action: () -> Void
+
+        var body: some View {
+            VStack(spacing: 6) {
+                Text(name)
+                    .font(.system(size: 11, weight: .heavy))
+                    .tracking(2.5)
+                    .foregroundStyle(UpgradeView.gold)
+                HStack(alignment: .firstTextBaseline, spacing: 7) {
+                    Text(price)
+                        .font(.system(size: 46, weight: .black, design: .rounded))
+                        .foregroundStyle(UpgradeView.gold)
+                        .shadow(color: .orange.opacity(primary ? 0.55 : 0.3), radius: 14)
+                    Text("the first month").font(.system(size: 17, weight: .bold, design: .rounded)).foregroundStyle(.white.opacity(0.9))
+                }
+                .padding(.top, -6)
+                Text(then).font(.system(size: 11)).foregroundStyle(.white.opacity(0.55)).padding(.top, -8)
+                Text(detail)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.8))
+                    .frame(height: 32, alignment: .top)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: action) {
+                    Text(button)
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
+                        .foregroundStyle(primary ? Color(red: 0.28, green: 0.13, blue: 0.02) : .white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background {
+                            if primary {
+                                Capsule().fill(UpgradeView.gold).shadow(color: .orange.opacity(0.5), radius: 12, y: 4)
+                            } else {
+                                Capsule().strokeBorder(UpgradeView.gold, lineWidth: 1.5).background(Capsule().fill(.white.opacity(0.06)))
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
+            .frame(maxWidth: .infinity)
+            .background(.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(.white.opacity(primary ? 0.22 : 0.14)))
+        }
     }
 }
 

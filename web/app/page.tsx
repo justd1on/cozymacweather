@@ -13,6 +13,7 @@ const faq = [
   { q: "Does it slow my Mac down?", a: "No. The weather is drawn on the graphics chip with Metal, it pauses when nothing can be seen (a full-screen app, the screen asleep) and it drops to a lower frame rate in Low Power Mode." },
   { q: "Will it get in the way of my work?", a: "Clicks go straight through to your windows; only the things you can play with (a toy, a person, a present) take the mouse. You can pause it from the menu bar or with ⌃⌥⌘L." },
   { q: "Which Macs does it run on?", a: "Any Mac with macOS 14 Sonoma or later, Apple silicon or Intel, with one display or several." },
+  { q: "Can I share my key?", a: "An Unlimited key is for your own Macs. The Family Pack key works on up to 5 Macs at once — give it to your family or friends. Moving to a new Mac? Choose Remove License in Settings on the old one, or free it up in your Polar account." },
   { q: "Is my desktop wallpaper changed?", a: "Each theme puts up its own wallpaper while it's on, and your own comes back when you quit." },
 ];
 
@@ -80,9 +81,9 @@ export default function Home() {
       </section>
 
       {/* Pricing */}
-      <section id="pricing" className="relative z-10 mx-auto mt-32 max-w-4xl px-5">
+      <section id="pricing" className="relative z-10 mx-auto mt-32 max-w-6xl px-5">
         <h2 className="display text-center text-4xl font-extrabold">Pricing</h2>
-        <div className="mt-10 grid gap-7 sm:grid-cols-2">
+        <div className="mt-10 grid gap-7 md:grid-cols-3">
           <div className="card p-7">
             <h3 className="display text-2xl font-bold">Free</h3>
             <p className="mt-1 text-3xl font-extrabold">$0</p>
@@ -103,6 +104,18 @@ export default function Home() {
               <li>✓ Cancel anytime</li>
             </ul>
             <a href="/buy" className="btn mt-7">Get Unlimited</a>
+          </div>
+          <div className="card relative p-7" style={{ background: "#ffe9ef" }}>
+            <span className="absolute -top-3 right-6 rounded-full bg-[var(--ink)] px-3 py-1 text-xs font-bold tracking-wide text-white">UP TO 5 MACS</span>
+            <h3 className="display text-2xl font-bold">Family Pack</h3>
+            <p className="mt-1 text-3xl font-extrabold">$10 <span className="text-base font-semibold text-[#5a5870]">first month, then $20/month</span></p>
+            <ul className="mt-5 space-y-2 text-[15px] text-[#3b3a52]">
+              <li>✓ Everything in Unlimited</li>
+              <li>✓ One key for up to 5 Macs</li>
+              <li>✓ Share it with family and friends</li>
+              <li>✓ Cancel anytime</li>
+            </ul>
+            <a href="/buy?plan=family" className="btn mt-7">Get the Family Pack</a>
           </div>
         </div>
       </section>

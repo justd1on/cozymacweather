@@ -399,7 +399,7 @@ struct SettingsView: View {
 
             Section("License") {
                 if license.isPro {
-                    LabeledContent("Status") { Badge(text: "UNLIMITED", color: .orange) }
+                    LabeledContent("Status") { Badge(text: license.isFamily ? "FAMILY PACK" : "UNLIMITED", color: .orange) }
                     if license.licenseKey != nil {
                         Button("Remove License from This Mac", role: .destructive) { license.deactivate() }
                     }
