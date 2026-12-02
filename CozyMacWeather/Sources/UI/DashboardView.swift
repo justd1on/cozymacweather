@@ -384,6 +384,19 @@ struct SettingsView: View {
                 LabeledContent("Save in Theme Studio", value: "⌘S or ⌃S")
             }
 
+            Section("Updates") {
+                let updates = UpdateChecker.shared
+                LabeledContent("Version", value: UpdateChecker.current)
+                HStack {
+                    Button("Check for Updates") { Task { await updates.check(userAsked: true) } }.disabled(updates.checking)
+                    if updates.checking { ProgressView().controlSize(.small) }
+                    if let release = updates.available, let url = URL(string: release.url) {
+                        Button("Download \(release.version)") { NSWorkspace.shared.open(url) }.buttonStyle(.borderedProminent)
+                    }
+                }
+                if let result = updates.lastResult { Text(result).font(.caption).foregroundStyle(.secondary) }
+            }
+
             Section("License") {
                 if license.isPro {
                     LabeledContent("Status") { Badge(text: "UNLIMITED", color: .orange) }

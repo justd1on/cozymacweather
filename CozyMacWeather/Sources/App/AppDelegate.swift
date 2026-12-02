@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.applicationIconImage = icon // unbundled `swift run`: the .app gets it from AppIcon.icns
         }
         NSApp.mainMenu = mainMenu()
+        UpdateChecker.shared.start() // a newer version on the website? (asks a few seconds after launch)
         overlays = OverlayWindowManager()
         WorldEditor.shared.onTestMidnight = { [weak self] in // Theme Studio's "Test Midnight": leave the editor, watch it happen
             WorldEditor.shared.finish(save: true)

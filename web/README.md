@@ -31,3 +31,12 @@ npm run dev        # http://localhost:3000
 - `/download` → `DOWNLOAD_URL`, `/buy` → `POLAR_CHECKOUT_URL` (the app's "Unlock Unlimited" opens `/buy`).
 - `/thanks` — after checkout: looks up the order's license key and offers `cozymacweather://activate?key=…`.
 - `/terms`, `/privacy`.
+
+## Releasing an update
+
+1. Raise the version in `CozyMacWeather/Support/Info.plist`: `CFBundleShortVersionString` (e.g. `1.1`) and
+   `CFBundleVersion` (`2`, `3`, … one more each time).
+2. `CozyMacWeather/scripts/build-app.sh` → upload `build/CozyMacWeather.zip` as the new download.
+3. Edit `web/public/updates.json` — `version` to the new number, `notes` to a line or two about what's new — and push.
+   Within a day every running copy shows "A new version of CozyMacWeather is available" (Download / Later / Skip).
+   Settings → Updates → Check for Updates checks at once.
