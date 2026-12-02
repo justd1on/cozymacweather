@@ -5,7 +5,7 @@ import { list } from "@vercel/blob";
 // Affiliate data, server side only.
 // - Sales come from Polar: /buy tags each checkout with the partner's ref (reference_id / utm_source) and Polar keeps it
 //   on the subscription. Needs POLAR_ACCESS_TOKEN with subscriptions:read and orders:read.
-// - The partners and the payouts already sent live in Vercel Blob (BLOB_READ_WRITE_TOKEN), written into the file names
+// - The partners and the payouts already sent live in Vercel Blob (BLOB_STORE_ID or BLOB_READ_WRITE_TOKEN), written into the file names
 //   so a listing is all it takes to read them: partners/ref/<ref>, partners/pay/<ref>/<epoch ms>_<cents>.
 
 const API = process.env.POLAR_API_BASE || "https://api.polar.sh";
@@ -97,7 +97,8 @@ export type Payout = { at: number; cents: number; pathname: string };
 export type Ledger = { partners: string[]; payouts: Map<string, Payout[]> };
 
 export async function ledger(): Promise<Ledger> {
-  if (!process.env.BLOB_READ_WRITE_TOKEN) throw new Error("BLOB_READ_WRITE_TOKEN is not set (connect a Blob store to the project)");
+  // Vercel connects a store either with BLOB_STORE_ID (OIDC, newer stores) or with BLOB_READ_WRITE_TOKEN.
+  if (!process.env.BLOB_STORE_ID && !process.env.BLOB_READ_WRITE_TOKEN) throw new Error("No Blob store is connected to the project");
   const blobs: { pathname: string; uploadedAt: Date }[] = [];
   let cursor: string | undefined;
   do {
