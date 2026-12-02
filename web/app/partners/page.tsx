@@ -1,128 +1,142 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
+import { addPartner, deletePayout, recordPayout, removePartner } from "./actions";
+import { SHARE, SLOTS, affiliateLink, isAdmin, ledger, paidTo, partnerPage, sales, salesOf, share, usd, type Ledger, type Sales } from "./data";
 
-// Hidden affiliate overview: /partners?key=<PARTNERS_KEY>. Without the right key it is a 404.
-// Affiliate links are cozymacweather.com/?ref=<id>; /buy passes the id to Polar as reference_id / utm_source,
-// and Polar keeps it on the subscription. Needs POLAR_ACCESS_TOKEN with subscriptions:read and orders:read.
+// Hidden affiliate overview for the owner: /partners?key=<PARTNERS_KEY>. Without the right key it is a 404.
+// A box per partner (what they earned, what was sent, what is still owed, a form to record a payout) and a monthly table.
 export const metadata: Metadata = { title: "Partners", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
 
-const API = process.env.POLAR_API_BASE || "https://api.polar.sh";
-const ORG = process.env.POLAR_ORGANIZATION_ID || "f90bf8e8-9f26-448f-acae-07152ed3caa6";
-const SHARE = Number(process.env.PARTNER_SHARE || 0.7);
-// Polar's fee (an estimate for the payout): 4% of the sales + $0.40 per payment.
-const afterFees = (net: number, payments: number) => net - net * 0.04 - payments * 40;
+const month0 = () => new Date().toISOString().slice(0, 7);
+const shift = (month: string, by: number) => {
+  const d = new Date(`${month}-01T00:00:00Z`);
+  d.setUTCMonth(d.getUTCMonth() + by);
+  return d.toISOString().slice(0, 7);
+};
+const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-type Meta = Record<string, string | number | boolean | undefined>;
-type Subscription = { id: string; status?: string; product?: { name?: string }; metadata?: Meta; created_at?: string };
-type Order = { subscription_id?: string | null; net_amount?: number; created_at?: string; status?: string; metadata?: Meta };
-
-async function all<T>(path: string, params: Record<string, string>): Promise<T[]> {
-  const token = process.env.POLAR_ACCESS_TOKEN;
-  if (!token) throw new Error("POLAR_ACCESS_TOKEN is not set");
-  const items: T[] = [];
-  for (let page = 1; page <= 50; page++) {
-    const query = new URLSearchParams({ organization_id: ORG, limit: "100", page: String(page), ...params });
-    const r = await fetch(`${API}/v1/${path}/?${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
-    if (!r.ok) throw new Error(`Polar ${path}: HTTP ${r.status} (does the token have ${path}:read?)`);
-    const body: { items?: T[]; pagination?: { max_page?: number } } = await r.json();
-    items.push(...(body.items ?? []));
-    if (page >= (body.pagination?.max_page ?? 1)) break;
-  }
-  return items;
+function Hidden({ k, month }: { k: string; month: string }) {
+  return (<><input type="hidden" name="key" value={k} /><input type="hidden" name="month" value={month} /></>);
 }
 
-const refOf = (m?: Meta) => {
-  const v = m?.reference_id ?? m?.utm_source;
-  return typeof v === "string" && v ? v : null;
-};
-const usd = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+function Copy({ label, value }: { label: string; value: string }) {
+  return (
+    <label className="block text-[12px] text-[var(--muted)]">
+      {label}
+      <input readOnly value={value} className="mt-0.5 w-full rounded-lg border border-black/10 bg-white/70 px-2 py-1 font-mono text-[12px] text-[var(--ink)]" />
+    </label>
+  );
+}
 
-type Row = { ref: string; unlimited: number; family: number; active: number; month: number; monthPayments: number; total: number; totalPayments: number };
+function PartnerBox({ ref_, s, l, k, month }: { ref_: string; s: Sales; l: Ledger; k: string; month: string }) {
+  const earned = share(s.total);
+  const paid = paidTo(l, ref_);
+  const owed = earned - paid;
+  const payouts = l.payouts.get(ref_) ?? [];
+  return (
+    <div className="card flex flex-col gap-3 p-5">
+      <div className="flex items-baseline justify-between gap-2">
+        <h2 className="display text-2xl font-bold">{ref_}</h2>
+        <form action={removePartner}>
+          <Hidden k={k} month={month} /><input type="hidden" name="ref" value={ref_} />
+          <button className="text-[12px] text-[var(--muted)] underline" title="Removes the box; sales and payouts stay on record">remove</button>
+        </form>
+      </div>
+      <div className="rounded-xl bg-[#fff6dc] p-3 text-center">
+        <div className="text-[12px] font-bold uppercase tracking-wide text-[#5a5870]">To pay now</div>
+        <div className="display text-4xl font-extrabold">{usd(Math.max(0, owed))}</div>
+        {owed < 0 && <div className="text-[12px] text-[#5a5870]">paid {usd(-owed)} ahead</div>}
+      </div>
+      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-[14px]">
+        <dt className="text-[var(--muted)]">Earned ({Math.round(SHARE * 100)}%)</dt><dd className="text-right font-bold">{usd(earned)}</dd>
+        <dt className="text-[var(--muted)]">Already sent</dt><dd className="text-right font-bold">{usd(paid)}</dd>
+        <dt className="text-[var(--muted)]">Their sales</dt><dd className="text-right">{usd(s.total)}</dd>
+        <dt className="text-[var(--muted)]">Sales {month}</dt><dd className="text-right">{usd(s.months[month] ?? 0)}</dd>
+        <dt className="text-[var(--muted)]">Customers</dt><dd className="text-right">{s.unlimited} Unlimited · {s.family} Family</dd>
+        <dt className="text-[var(--muted)]">Still subscribed</dt><dd className="text-right">{s.active}</dd>
+      </dl>
+      <form action={recordPayout} className="flex gap-2">
+        <Hidden k={k} month={month} /><input type="hidden" name="ref" value={ref_} />
+        <input name="amount" inputMode="decimal" required placeholder={owed > 0 ? (owed / 100).toFixed(2) : "0.00"} aria-label="Amount sent in dollars"
+          className="min-w-0 flex-1 rounded-lg border border-black/15 bg-white px-3 py-2 text-[14px]" />
+        <button className="rounded-lg bg-[var(--ink)] px-3 py-2 text-[13px] font-bold text-white">I sent $</button>
+      </form>
+      {payouts.length > 0 && (
+        <ul className="space-y-1 text-[13px]">
+          {payouts.map((p) => (
+            <li key={p.pathname} className="flex items-center justify-between gap-2">
+              <span>{day(p.at)}</span><b>{usd(p.cents)}</b>
+              <form action={deletePayout}>
+                <Hidden k={k} month={month} /><input type="hidden" name="pathname" value={p.pathname} />
+                <button className="text-[var(--muted)]" title="Delete this entry (a mistake)">×</button>
+              </form>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-auto space-y-2 border-t border-black/10 pt-3">
+        <Copy label="Their affiliate link (for videos)" value={affiliateLink(ref_)} />
+        <Copy label="Their own page (send it to them)" value={partnerPage(ref_)} />
+      </div>
+    </div>
+  );
+}
 
 export default async function Partners({ searchParams }: { searchParams: Promise<{ key?: string; month?: string }> }) {
   const { key, month: wanted } = await searchParams;
-  if (!process.env.PARTNERS_KEY || key !== process.env.PARTNERS_KEY) notFound();
-  const month = wanted && /^\d{4}-\d{2}$/.test(wanted) ? wanted : new Date().toISOString().slice(0, 7);
+  if (!isAdmin(key)) notFound();
+  const k = key!;
+  const month = wanted && /^\d{4}-\d{2}$/.test(wanted) ? wanted : month0();
 
-  let rows: Row[] = [];
-  let error: string | null = null;
-  try {
-    const [subs, orders] = await Promise.all([all<Subscription>("subscriptions", {}), all<Order>("orders", { status: "paid" })]);
-    const bySub = new Map<string, string>();
-    const table = new Map<string, Row>();
-    const row = (ref: string) => {
-      if (!table.has(ref)) table.set(ref, { ref, unlimited: 0, family: 0, active: 0, month: 0, monthPayments: 0, total: 0, totalPayments: 0 });
-      return table.get(ref)!;
-    };
-    for (const s of subs) {
-      const ref = refOf(s.metadata);
-      if (!ref) continue;
-      bySub.set(s.id, ref);
-      const r = row(ref);
-      if (/family/i.test(s.product?.name ?? "")) r.family++; else r.unlimited++;
-      if (s.status === "active" || s.status === "trialing") r.active++;
-    }
-    for (const o of orders) {
-      const ref = (o.subscription_id && bySub.get(o.subscription_id)) || refOf(o.metadata);
-      if (!ref) continue;
-      const r = row(ref);
-      const net = o.net_amount ?? 0;
-      r.total += net;
-      r.totalPayments += net > 0 ? 1 : 0;
-      if (o.created_at?.startsWith(month)) { r.month += net; r.monthPayments += net > 0 ? 1 : 0; }
-    }
-    rows = [...table.values()].sort((a, b) => b.total - a.total);
-  } catch (e) {
-    error = e instanceof Error ? e.message : String(e);
-  }
-
-  const shareOf = (net: number, payments: number) => Math.max(0, Math.round(afterFees(net, payments) * SHARE));
-  const prev = (() => { const d = new Date(`${month}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() - 1); return d.toISOString().slice(0, 7); })();
-  const next = (() => { const d = new Date(`${month}-01T00:00:00Z`); d.setUTCMonth(d.getUTCMonth() + 1); return d.toISOString().slice(0, 7); })();
-  const link = (m: string) => `/partners?key=${encodeURIComponent(key!)}&month=${m}`;
+  let table = new Map<string, Sales>();
+  let l: Ledger = { partners: [], payouts: new Map() };
+  const errors: string[] = [];
+  await Promise.all([
+    sales().then((t) => { table = t; }, (e) => { errors.push(String(e instanceof Error ? e.message : e)); }),
+    ledger().then((x) => { l = x; }, (e) => { errors.push(String(e instanceof Error ? e.message : e)); }),
+  ]);
+  const others = [...table.keys()].filter((r) => !l.partners.includes(r));
+  const link = (m: string) => `/partners?key=${encodeURIComponent(k)}&month=${m}`;
 
   return (
-    <main className="mx-auto max-w-5xl px-5 py-14">
+    <main className="mx-auto max-w-6xl px-5 py-14">
       <h1 className="display text-4xl font-extrabold">Partners</h1>
       <p className="mt-2 text-[15px] text-[var(--muted)]">
-        Affiliate link: <code>cozymacweather.com/?ref=name</code> (lowercase letters, digits, - or _). Remembered for 60 days.
+        Partners get {Math.round(SHARE * 100)}% of everything their customers pay (after discount, without tax), for as long as they stay subscribed.
       </p>
-      <div className="mt-6 flex items-center gap-3 text-[15px]">
-        <a className="btn btn-ghost" href={link(prev)}>←</a>
+      <div className="mt-5 flex items-center gap-3 text-[15px]">
+        <a className="btn btn-ghost" href={link(shift(month, -1))}>←</a>
         <b className="display text-2xl">{month}</b>
-        <a className="btn btn-ghost" href={link(next)}>→</a>
+        <a className="btn btn-ghost" href={link(shift(month, 1))}>→</a>
       </div>
-      {error && <p className="card mt-6 p-5 text-[15px] text-red-700">{error}</p>}
-      <div className="card mt-6 overflow-x-auto p-2">
-        <table className="w-full text-left text-[15px]">
-          <thead className="text-[13px] uppercase tracking-wide text-[var(--muted)]">
-            <tr>
-              <th className="p-3">Partner</th><th className="p-3">Unlimited</th><th className="p-3">Family Pack</th><th className="p-3">Still subscribed</th>
-              <th className="p-3">Sales {month}</th><th className="p-3">Pay out {month}</th><th className="p-3">Sales all time</th><th className="p-3">Pay out all time</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && !error && <tr><td className="p-3 text-[var(--muted)]" colSpan={8}>No sales through partner links yet.</td></tr>}
-            {rows.map((r) => (
-              <tr key={r.ref} className="border-t border-black/10">
-                <td className="p-3 font-bold">{r.ref}</td>
-                <td className="p-3">{r.unlimited}</td>
-                <td className="p-3">{r.family}</td>
-                <td className="p-3">{r.active}</td>
-                <td className="p-3">{usd(r.month)}</td>
-                <td className="p-3 font-bold">{usd(shareOf(r.month, r.monthPayments))}</td>
-                <td className="p-3">{usd(r.total)}</td>
-                <td className="p-3">{usd(shareOf(r.total, r.totalPayments))}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+      {errors.map((e) => <p key={e} className="card mt-4 p-4 text-[14px] text-red-700">{e}</p>)}
+
+      <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
+        {l.partners.map((r) => <PartnerBox key={r} ref_={r} s={salesOf(table, r)} l={l} k={k} month={month} />)}
+        {Array.from({ length: Math.max(0, SLOTS - l.partners.length) }, (_, i) => (
+          <form key={i} action={addPartner} className="card flex flex-col justify-center gap-3 border-dashed p-5 opacity-80">
+            <Hidden k={k} month={month} />
+            <h2 className="display text-xl font-bold">Empty slot</h2>
+            <input name="ref" required pattern="[a-z0-9_\-]{1,32}" placeholder="name, e.g. jana"
+              className="rounded-lg border border-black/15 bg-white px-3 py-2 text-[14px]" />
+            <p className="text-[12px] text-[var(--muted)]">Lowercase letters, digits, - or _. Their link becomes cozymacweather.com/?ref=name</p>
+            <button className="btn">Add partner</button>
+          </form>
+        ))}
       </div>
-      <p className="mt-4 text-[13px] text-[var(--muted)]">
-        Unlimited / Family Pack: customers who subscribed through the link. Sales: what they paid, without tax and after discounts.
-        Pay out: {Math.round(SHARE * 100)}% of sales after Polar&apos;s fee (estimated as 4% + $0.40 per payment).
-      </p>
+
+      {others.length > 0 && (
+        <div className="card mt-8 p-5 text-[14px]">
+          <h2 className="display text-xl font-bold">Sales through other links</h2>
+          <p className="mt-1 text-[var(--muted)]">Refs that aren&apos;t in a box (add one with the same name to track payouts).</p>
+          <ul className="mt-3 space-y-1">
+            {others.map((r) => { const s = salesOf(table, r); return (
+              <li key={r}><b>{r}</b>: {usd(s.total)} sales, earned {usd(share(s.total))} · {s.unlimited} Unlimited, {s.family} Family</li>
+            ); })}
+          </ul>
+        </div>
+      )}
     </main>
   );
 }
