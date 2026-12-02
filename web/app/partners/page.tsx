@@ -9,6 +9,7 @@ export const metadata: Metadata = { title: "Partners", robots: { index: false, f
 export const dynamic = "force-dynamic";
 
 const month0 = () => new Date().toISOString().slice(0, 7);
+const FIRST_MONTH = "2026-12"; // the app went on sale this month: nothing to show before it
 const shift = (month: string, by: number) => {
   const d = new Date(`${month}-01T00:00:00Z`);
   d.setUTCMonth(d.getUTCMonth() + by);
@@ -87,7 +88,9 @@ export default async function Partners({ searchParams }: { searchParams: Promise
   const { key, month: wanted } = await searchParams;
   if (!isAdmin(key)) notFound();
   const k = key!;
-  const month = wanted && /^\d{4}-\d{2}$/.test(wanted) ? wanted : month0();
+  const now = month0();
+  const asked = wanted && /^\d{4}-\d{2}$/.test(wanted) ? wanted : now;
+  const month = asked < FIRST_MONTH ? FIRST_MONTH : asked > now ? now : asked;
 
   let table = new Map<string, Sales>();
   let l: Ledger = { partners: [], payouts: new Map() };
@@ -106,9 +109,9 @@ export default async function Partners({ searchParams }: { searchParams: Promise
         Partners get {Math.round(SHARE * 100)}% of everything their customers pay (after discount, without tax), for as long as they stay subscribed.
       </p>
       <div className="mt-5 flex items-center gap-3 text-[15px]">
-        <a className="btn btn-ghost" href={link(shift(month, -1))}>←</a>
+        {month > FIRST_MONTH && <a className="btn btn-ghost" href={link(shift(month, -1))}>←</a>}
         <b className="display text-2xl">{month}</b>
-        <a className="btn btn-ghost" href={link(shift(month, 1))}>→</a>
+        {month < now && <a className="btn btn-ghost" href={link(shift(month, 1))}>→</a>}
       </div>
       {errors.map((e) => <p key={e} className="card mt-4 p-4 text-[14px] text-red-700">{e}</p>)}
 
