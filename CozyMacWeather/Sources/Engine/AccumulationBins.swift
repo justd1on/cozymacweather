@@ -80,14 +80,23 @@ struct Surface {
         return i >= 0 && i < snow.count ? i : nil
     }
 
-    mutating func resize(width: Float) {
+    /// The edge got wider or narrower (the Dock shrank or grew, a window was resized): the snow stays where it lies
+    /// on screen, measured from the old left end `oldX`, and whatever is now past either end falls off it.
+    mutating func resize(width: Float, from oldX: Float, released: inout [Particle]) {
         let n = max(Int(width / Self.binWidth), 1)
         guard n != snow.count else { return }
-        func fit(_ a: [Float]) -> [Float] { Array(a.prefix(n)) + Array(repeating: 0, count: max(n - a.count, 0)) }
+        let old = snow.count
+        let shift = old == 0 ? 0 : Int(((origin.x - oldX) / Self.binWidth).rounded())
+        var off: SIMD2<Float> = .zero // snow left past the new left / right end
+        for j in 0..<old where j - shift < 0 || j - shift >= n { off[j - shift < 0 ? 0 : 1] += snow[j] }
+        func fit(_ a: [Float]) -> [Float] {
+            (0..<n).map { i in i + shift >= 0 && i + shift < a.count ? a[i + shift] : 0 }
+        }
         snow = fit(snow)
         water = fit(water)
-        packed = fit(packed)
+        packed = packed.count == old ? fit(packed) : Array(repeating: 0, count: n)
         visible = Array(repeating: true, count: n)
+        for side in 0..<2 where off[side] > 0.05 { dropOff(off[side], side: side, chunk: 1.5, into: &released) }
     }
 
     /// Loose snow stands at about 33° (2.6 pt of rise per 4 pt bin) — a heap, never a needle; settled snow holds
@@ -660,10 +669,11 @@ final class AccumulationBins {
         s.hangs = hangs
         s.maxHeight = maxHeight
         if case .window = id { s.catchRate = hangs ? 1.6 : 2.6 }
+        let oldX = s.origin.x
         s.origin = SIMD2(Float(edge.minX), Float(edge.minY)) - base
         s.sides = sides
         s.present = true
-        s.resize(width: Float(edge.width))
+        s.resize(width: Float(edge.width), from: oldX, released: &released)
         // Hidden wherever a window in front covers the edge or the drift standing on it (the drift is drawn over
         // the windows, so a window lying across the snow just above the edge must hide it too).
         let rise = CGFloat(maxHeight)

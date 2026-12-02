@@ -62,7 +62,7 @@ final class WindowTracker {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let widgetHost = Self.widgetHostPID()
         let me = ProcessInfo.processInfo.processIdentifier
-        let wantsDock = CACurrentMediaTime() - lastDockUpdate > 10
+        let wantsDock = CACurrentMediaTime() - lastDockUpdate > 3 // (a resized Dock is picked up within seconds)
         DispatchQueue.global(qos: .utility).async {
             let list = Self.readWindows(primaryHeight: primaryHeight, widgetHost: widgetHost, me: me)
             let dock = wantsDock ? Self.accessibilityDockFrame(primaryHeight: primaryHeight) : nil
@@ -193,12 +193,14 @@ final class WindowTracker {
             return nil // auto-hidden or side-mounted Dock: snow simply lands on the screen bottom
         }
         let height = screen.visibleFrame.minY - screen.frame.minY
-        let tile = max(height - 18, 16)
+        // The icon size the user set (Dock size slider); else from the reserved height, about two thirds of it.
+        let tile = (prefs?.object(forKey: "tilesize") as? NSNumber).map { CGFloat($0.doubleValue) } ?? max(height - 26, 16)
         let items = (prefs?.array(forKey: "persistent-apps")?.count ?? 10)
             + (prefs?.array(forKey: "persistent-others")?.count ?? 1)
             + 2 // Finder + Trash
             + (prefs?.object(forKey: "show-recents") as? Bool ?? true ? 3 : 0)
-        let width = min(CGFloat(items) * (tile + 4) + 24, screen.frame.width)
+        // Measured against the real Dock (Accessibility): each icon takes about 4% more than its size.
+        let width = min(CGFloat(items) * tile * 1.04 + 10, screen.frame.width)
         return CGRect(x: screen.frame.midX - width / 2, y: screen.frame.minY, width: width, height: height)
     }
 }
