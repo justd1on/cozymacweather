@@ -13,7 +13,7 @@ export async function licenseFor(checkoutId: string): Promise<string | null> {
     const checkout: Checkout = await fetch(`${API}/v1/checkouts/${checkoutId}`, { headers, cache: "no-store" }).then((r) => r.json());
     if (!checkout.customer_id || !["succeeded", "confirmed"].includes(checkout.status ?? "")) return null;
     const params = new URLSearchParams({ limit: "100" });
-    if (process.env.POLAR_ORGANIZATION_ID) params.set("organization_id", process.env.POLAR_ORGANIZATION_ID);
+    params.set("organization_id", process.env.POLAR_ORGANIZATION_ID || "f90bf8e8-9f26-448f-acae-07152ed3caa6");
     if (process.env.POLAR_LICENSE_BENEFIT_ID) params.set("benefit_id", process.env.POLAR_LICENSE_BENEFIT_ID);
     const list: { items?: LicenseKey[] } = await fetch(`${API}/v1/license-keys/?${params}`, { headers, cache: "no-store" }).then((r) => r.json());
     const mine = (list.items ?? [])

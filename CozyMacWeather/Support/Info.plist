@@ -42,6 +42,6 @@
 	<key>PolarAPIBase</key>
 	<string>https://api.polar.sh</string>
 	<key>PolarOrganizationID</key>
-	<string></string>
+	<string>f90bf8e8-9f26-448f-acae-07152ed3caa6</string>
 </dict>
 </plist>
