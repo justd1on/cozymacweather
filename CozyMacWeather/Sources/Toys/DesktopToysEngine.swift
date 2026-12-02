@@ -57,6 +57,8 @@ final class DesktopToysEngine {
     private var cursor: SIMD2<Float> = .zero
 
     private var grab: Grab?
+    /// A toy or the snow is being dragged right now (it keeps the mouse even over a character).
+    var isBusy: Bool { grab != nil || isDrawing }
     #if DEBUG
     private var debugSnowman = false
     static let launch = CACurrentMediaTime()

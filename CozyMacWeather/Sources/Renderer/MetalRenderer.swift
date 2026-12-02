@@ -188,7 +188,9 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
             onBanner?(shownBanner)
         }
 
-        let wantsMouse = toys.wantsMouse(at: cursor)
+        // Characters come first: over Santa's legs in the chimney (or anyone standing in the snow) the click is
+        // theirs, not the snow's — unless a toy or a lump of snow is already being dragged.
+        let wantsMouse = toys.wantsMouse(at: cursor) && (toys.isBusy || !characters.wantsMouse(at: cursor))
         if wantsMouse != capturesMouse {
             capturesMouse = wantsMouse
             onMouseCapture?(wantsMouse)

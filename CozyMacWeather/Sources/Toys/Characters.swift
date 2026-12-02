@@ -1008,7 +1008,7 @@ final class CharacterEngine {
         } else if drop > 8, WeatherSettings.shared.isChristmas {
             Sound.play(.snowCrunch, volume: 0.35)
         }
-        if w.visitor && drop > 30 {
+        if w.visitor, drop > 30 || WeatherSettings.shared.santaUnlocked { // (pulled out of the chimney: unlocked already)
             unlockSanta(&w)
             return
         }
@@ -1142,7 +1142,7 @@ final class CharacterEngine {
     }
 
     private func unlockSanta(_ w: inout Walker) {
-        Sound.play(.unlock, volume: 0.8)
+        if !WeatherSettings.shared.santaUnlocked { Sound.play(.unlock, volume: 0.8) }
         w.visitor = false
         w.carrying = false
         w.state = .dazed(3.2)
@@ -1154,6 +1154,12 @@ final class CharacterEngine {
                                 scale: .random(in: 0.7...1.1), life: .random(in: 7...10), grow: 0, velocity: [0, -.random(in: 4...9)]))
         }
         if visit != nil { visit?.knockedOff = true }
+        announceUnlock()
+    }
+
+    /// Santa is the user's now: remembered, and the celebration shows (once).
+    private func announceUnlock() {
+        guard !WeatherSettings.shared.santaUnlocked else { return }
         WeatherSettings.shared.santaUnlocked = true
         NotificationCenter.default.post(name: .santaUnlocked, object: nil)
     }
@@ -1434,6 +1440,10 @@ final class CharacterEngine {
 
     private func roofSantaHit(_ p: SIMD2<Float>) -> Bool {
         guard let v = visit, let h = houses.first(where: { $0.id == v.house }), let santa = roofSanta(v, h) else { return false }
+        if case .stuck = v.step { // his legs are small: a generous grip round them (and the top of the chimney)
+            let size = santa.size, c = santa.bottom + [0, size.y / 2]
+            return abs(p.x - c.x) < size.x / 2 + 14 && p.y > santa.bottom.y - 12 && p.y < c.y + size.y / 2 + 16
+        }
         return santa.contains(p)
     }
 
@@ -1511,6 +1521,9 @@ final class CharacterEngine {
         v.pull = 0
         v.knockedOff = true // the sleigh gives up on him
         visit = v
+        // Pulled out of the chimney: that's the easter egg found, there and then (he's still in your hand).
+        Sound.play(.unlock, volume: 0.8)
+        announceUnlock()
     }
 
     func mouseUp(at p: SIMD2<Float>, time: TimeInterval) {
