@@ -256,9 +256,13 @@ final class Fireworks {
     /// A pretend midnight (Theme Studio's "Test Midnight", or the dev aid `--finale-in <seconds>`): the countdown,
     /// the finale and the gifts all happen at this moment instead. nil: the real New Year.
     nonisolated(unsafe) static var testMidnight: Date? = {
+        #if !DEBUG
+        return nil
+        #else
         guard let i = CommandLine.arguments.firstIndex(of: "--finale-in"), i + 1 < CommandLine.arguments.count,
               let s = Double(CommandLine.arguments[i + 1]) else { return nil }
         return Date().addingTimeInterval(s)
+        #endif
     }()
 
     /// The coming New Year where the user celebrates (or the pretend one).

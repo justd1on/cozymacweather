@@ -60,7 +60,11 @@ final class CharacterEngine {
     /// Debug aids: knock a shoveller off its feet / lift one by the jacket and let go.
     static var knockPersonRequested = false, liftPersonRequested = false, pullSantaRequested = false
     /// How often a shoveller pops into a house on its surface instead of shovelling (`--visit-houses` = always, for testing).
+    #if DEBUG
     static let visitChance: Float = CommandLine.arguments.contains("--visit-houses") ? 1 : 0.3
+    #else
+    static let visitChance: Float = 0.3
+    #endif
     /// The jointed people are drawn at this size: their door fits them (the design's figure is ~61 pt).
     static let puppetScale: Float = 0.75
 
@@ -667,7 +671,11 @@ final class CharacterEngine {
     private func rig(_ w: Walker) -> RigModel { w.kind == .woman ? .woman : .man }
 
     static let chatTime: Float = 5
+    #if DEBUG
     static let chatChance: Float = CommandLine.arguments.contains("--chat-soon") ? 1 : 0.2
+    #else
+    static let chatChance: Float = 0.2
+    #endif
 
     private func id_(_ w: Walker) -> SurfaceID? { w.support?.id }
 
