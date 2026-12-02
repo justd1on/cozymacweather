@@ -130,7 +130,7 @@ enum Theme: String, CaseIterable, Identifiable {
         case (.christmas, .animated): (0.794, 0.1667, 0.0756)
         case (.christmas, .theme): (0.5956, 0.1366, 0.0264)
         case (.halloween, .animated): (0.7375, 0.2333, 0.133)
-        case (.halloween, .theme): (0.709, 0.138, 0.122)
+        case (.halloween, .theme): (0.633, 0.093, 0.044)
         default: nil
         }
     }
