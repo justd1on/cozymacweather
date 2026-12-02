@@ -105,7 +105,7 @@ struct NewYearClockView: View {
     static let cityBottom: CGFloat = 186
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 24)) { timeline in
+        TimelineView(.animation(minimumInterval: 1.0 / 15)) { timeline in // (its motions are slow: 15 fps is plenty)
             face(now: timeline.date, t: timeline.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3600))
         }
         .frame(width: NewYearClock.size.width, height: NewYearClock.size.height, alignment: .topLeading)
@@ -140,11 +140,11 @@ struct NewYearClockView: View {
             ZStack(alignment: .leading) {
                 // the glow: only under the numbers
                 Ellipse()
-                    .fill(RadialGradient(colors: [Color(red: 1, green: 0.62, blue: 0.22).opacity(0.55 + 0.25 * beat), .clear],
-                                         center: .center, startRadius: 4, endRadius: 190))
-                    .frame(width: celebrating ? 420 : (left >= 86400 ? 470 : 360), height: 70)
-                    .offset(x: -10, y: 40)
-                    .blur(radius: 12)
+                    .fill(RadialGradient(colors: [Color(red: 1, green: 0.62, blue: 0.22).opacity(0.55 + 0.25 * beat),
+                                                  Color(red: 1, green: 0.62, blue: 0.22).opacity(0.18), .clear],
+                                         center: .center, startRadius: 4, endRadius: 200))
+                    .frame(width: celebrating ? 420 : (left >= 86400 ? 470 : 360), height: 84)
+                    .offset(x: -10, y: 36) // (soft by itself: no blur, which cost a CPU core redrawn 24 times a second)
                 if celebrating {
                     Outlined(text: "Happy New Year!", font: playful(56), width: 2.6)
                         .scaleEffect(1 + 0.05 * sin(t * 4), anchor: .leading)
@@ -162,13 +162,10 @@ struct NewYearClockView: View {
             .offset(y: float)
             .scaleEffect(appeared ? 1 : 0.6, anchor: .leading).opacity(appeared ? 1 : 0)
 
-            HStack(spacing: 5) { // the city: a click opens the list of time zones
-                Text(TimeZonePicker.city(settings.newYearZone))
-                Image(systemName: "chevron.down").font(.system(size: 11, weight: .heavy))
+            ZStack { // the city: a click opens the list of time zones (its shadow is a dark copy: no shadow filter per frame)
+                cityLabel.foregroundStyle(.black.opacity(0.75)).offset(x: 1, y: 1.5)
+                cityLabel.foregroundStyle(.white.opacity(0.9))
             }
-            .font(playful(16))
-            .foregroundStyle(.white.opacity(0.9))
-            .shadow(color: .black.opacity(0.8), radius: 2, y: 1)
             .padding(.vertical, 3)
             .contentShape(Rectangle())
             .onTapGesture { pickZone() }
@@ -183,10 +180,14 @@ struct NewYearClockView: View {
     /// A big rolling number with its unit underneath.
     private func unit(_ value: Int, _ label: String, pad: Bool = true, beat: Double) -> some View {
         VStack(spacing: -6) {
-            Outlined(text: pad ? String(format: "%02d", value) : "\(value)", font: playful(60), width: 2.6)
-                .contentTransition(.numericText(countsDown: true))
-                .animation(.spring(response: 0.45, dampingFraction: 0.6), value: value)
-                .scaleEffect(1 + 0.06 * beat, anchor: .bottom)
+            ZStack { // the new number drops in from above, the old one out below (no blur, unlike .numericText)
+                Outlined(text: pad ? String(format: "%02d", value) : "\(value)", font: playful(60), width: 2.6)
+                    .id(value)
+                    .transition(.asymmetric(insertion: .offset(y: -22).combined(with: .opacity),
+                                            removal: .offset(y: 22).combined(with: .opacity)))
+            }
+            .animation(.spring(response: 0.4, dampingFraction: 0.7), value: value)
+            .scaleEffect(1 + 0.06 * beat, anchor: .bottom)
             Outlined(text: label, font: playful(14), width: 1.2)
         }
         .fixedSize()
@@ -210,12 +211,21 @@ struct NewYearClockView: View {
     }
 
     private func twinkle(_ t: Double, _ phase: Double) -> some View {
-        Image(systemName: "sparkle")
-            .font(.system(size: 15, weight: .black))
-            .foregroundStyle(goldFill)
-            .scaleEffect(0.7 + 0.45 * max(sin(t * 2.4 + phase), 0))
-            .rotationEffect(.degrees(t * 40 + phase * 60))
-            .shadow(color: darkGold, radius: 0, x: 1, y: 1)
+        ZStack { // the dark-gold edge is a copy behind it (a shadow filter would be redrawn every frame)
+            Image(systemName: "sparkle").foregroundStyle(darkGold).offset(x: 1, y: 1)
+            Image(systemName: "sparkle").foregroundStyle(goldFill)
+        }
+        .font(.system(size: 15, weight: .black))
+        .scaleEffect(0.7 + 0.45 * max(sin(t * 2.4 + phase), 0))
+        .rotationEffect(.degrees(t * 40 + phase * 60))
+    }
+
+    private var cityLabel: some View {
+        HStack(spacing: 5) {
+            Text(TimeZonePicker.city(settings.newYearZone))
+            Image(systemName: "chevron.down").font(.system(size: 11, weight: .heavy))
+        }
+        .font(playful(16))
     }
 }
 
