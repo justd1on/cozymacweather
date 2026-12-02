@@ -84,8 +84,8 @@ function PartnerBox({ ref_, s, l, k, month }: { ref_: string; s: Sales; l: Ledge
   );
 }
 
-export default async function Partners({ searchParams }: { searchParams: Promise<{ key?: string; month?: string }> }) {
-  const { key, month: wanted } = await searchParams;
+export default async function Partners({ searchParams }: { searchParams: Promise<{ key?: string; month?: string; problem?: string }> }) {
+  const { key, month: wanted, problem } = await searchParams;
   if (!isAdmin(key)) notFound();
   const k = key!;
   const now = month0();
@@ -113,6 +113,7 @@ export default async function Partners({ searchParams }: { searchParams: Promise
         <b className="display text-2xl">{month}</b>
         {month < now && <a className="btn btn-ghost" href={link(shift(month, 1))}>→</a>}
       </div>
+      {problem && <p className="card mt-4 p-4 text-[14px] font-bold">{problem.slice(0, 200)}</p>}
       {errors.map((e) => <p key={e} className="card mt-4 p-4 text-[14px] text-red-700">{e}</p>)}
 
       <div className="mt-6 grid gap-6 sm:grid-cols-2 lg:grid-cols-3">
@@ -123,7 +124,7 @@ export default async function Partners({ searchParams }: { searchParams: Promise
             <h2 className="display text-xl font-bold">Empty slot</h2>
             <input name="ref" required pattern="[a-z0-9_\-]{1,32}" placeholder="name, e.g. jana"
               className="rounded-lg border border-black/15 bg-white px-3 py-2 text-[14px]" />
-            <p className="text-[12px] text-[var(--muted)]">Lowercase letters, digits, - or _. Their link becomes cozymacweather.com/?ref=name</p>
+            <p className="text-[12px] text-[var(--muted)]">Lowercase letters, digits, - or _. Their link becomes cozymacweather.com/name</p>
             <button className="btn">Add partner</button>
           </form>
         ))}

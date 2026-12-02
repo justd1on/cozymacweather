@@ -12,7 +12,8 @@ const API = process.env.POLAR_API_BASE || "https://api.polar.sh";
 const ORG = process.env.POLAR_ORGANIZATION_ID || "f90bf8e8-9f26-448f-acae-07152ed3caa6";
 export const SHARE = 0.65; // of every payment (after discount, without tax), for as long as the customer stays
 export const SLOTS = 5;
-export const REF = /^[a-z0-9_-]{1,32}$/;
+export { REF, isRef } from "./refs";
+import { REF } from "./refs";
 export const SITE = "https://www.cozymacweather.com";
 
 export const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
@@ -32,7 +33,7 @@ export function isPartner(ref: string, token: string | undefined) {
   return !!process.env.PARTNERS_KEY && !!token && token.length === want.length && timingSafeEqual(Buffer.from(token), Buffer.from(want));
 }
 export const partnerPage = (ref: string) => `${SITE}/p/${ref}?t=${partnerToken(ref)}`;
-export const affiliateLink = (ref: string) => `${SITE}/?ref=${ref}`;
+export const affiliateLink = (ref: string) => `${SITE}/${ref}`;
 
 // ---- Sales (Polar) ----
 

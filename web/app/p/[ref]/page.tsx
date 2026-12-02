@@ -49,7 +49,8 @@ export default async function PartnerPage({ params, searchParams }: { params: Pr
       </div>
 
       <div className="card mt-6 p-6 text-[15px]">
-        <p>Your link: <code className="font-bold">{affiliateLink(ref).replace("https://www.", "")}</code></p>
+        <p>Your link: <code className="font-bold">{affiliateLink(ref).replace("https://www.", "")}</code>
+          <span className="block text-[13px] text-[var(--muted)]">It opens the website; anyone who buys within 60 days counts as your customer.</span></p>
         <p className="mt-2">
           Customers: <b>{s.unlimited}</b> Unlimited, <b>{s.family}</b> Family Pack · still subscribed: <b>{s.active}</b>
         </p>

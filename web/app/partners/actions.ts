@@ -1,14 +1,15 @@
 "use server";
 import { del, put } from "@vercel/blob";
 import { redirect } from "next/navigation";
-import { REF, isAdmin } from "./data";
+import { REF, isAdmin, isRef } from "./data";
 
 // The hidden /partners page's buttons. Every one checks the admin key sent with the form.
 
-function back(form: FormData): never {
+function back(form: FormData, problem?: string): never {
   const key = String(form.get("key") ?? "");
   const month = String(form.get("month") ?? "");
-  redirect(`/partners?key=${encodeURIComponent(key)}${/^\d{4}-\d{2}$/.test(month) ? `&month=${month}` : ""}`);
+  redirect(`/partners?key=${encodeURIComponent(key)}${/^\d{4}-\d{2}$/.test(month) ? `&month=${month}` : ""}`
+    + (problem ? `&problem=${encodeURIComponent(problem)}` : ""));
 }
 
 function guard(form: FormData) {
@@ -27,7 +28,9 @@ async function save(pathname: string) {
 export async function addPartner(form: FormData) {
   guard(form);
   const ref = String(form.get("ref") ?? "").trim().toLowerCase();
-  if (REF.test(ref)) await save(`partners/ref/${ref}`);
+  if (!REF.test(ref)) back(form, `"${ref}" can't be a partner name: use lowercase letters, digits, - or _ (no spaces or accents).`);
+  if (!isRef(ref)) back(form, `"${ref}" is the name of one of the website's own pages. Pick another name.`);
+  await save(`partners/ref/${ref}`);
   back(form);
 }
 
