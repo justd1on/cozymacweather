@@ -331,6 +331,15 @@ enum WorldArt {
     static let rainReacts: Set<String> = ["rain/zeus", "rain/poseidon", "rain/duck", "rain/frog", "rain/umbrella", "rain/puddle",
                                           "rain/boat", "rain/snail", "rain/barrel", "rain/lamp"]
 
+    /// An island's front layer (Sprites/world/<name>_front.png), if it has one.
+    static func front(_ kind: String) -> CGImage? {
+        if let cached = fronts[kind] { return cached }
+        let image = SpriteLibrary.image("world/\(worldName(kind))_front")?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        fronts[kind] = image
+        return image
+    }
+    private static var fronts: [String: CGImage?] = [:]
+
     static func art(_ kind: String) -> Art? {
         // (a character's picture wears the theme's costume)
         let key = personStyle(kind) != nil ? "\(kind)#\(PuppetCostume.of(WeatherSettings.shared.effectiveTheme))" : kind
@@ -726,6 +735,26 @@ final class WorldRenderer {
                 && !WorldEditor.shared.isEditing // the live one walks (or drives)
         }
         for (id, node) in nodes where !live.contains(id) { node.removeFromSuperlayer(); nodes[id] = nil }
+        // An island's front (the lamp, its lights, the present at the edge): drawn over whatever stands on the island.
+        var fronted = Set<UUID>()
+        for p in layout.placed where WorldArt.isIsland(p.object.kind) {
+            guard let image = WorldArt.front(p.object.kind) else { continue }
+            fronted.insert(p.object.id)
+            let front = islandFronts[p.object.id] ?? {
+                let l = CALayer()
+                l.contents = image
+                l.contentsScale = screen.backingScaleFactor
+                l.zPosition = 50
+                islandFronts[p.object.id] = l
+                return l
+            }()
+            let group = groupLayer(p.layer)
+            if front.superlayer !== group { group.addSublayer(front) }
+            front.frame = p.frame
+            front.transform = nodes[p.object.id]?.transform ?? CATransform3DIdentity
+            front.isHidden = nodes[p.object.id]?.isHidden ?? false
+        }
+        for (id, l) in islandFronts where !fronted.contains(id) { l.removeFromSuperlayer(); islandFronts[id] = nil }
         var strung = Set<UUID>()
         for string in layout.lights {
             strung.insert(string.object.id)
@@ -824,6 +853,7 @@ final class WorldRenderer {
     }
     private var swings: [UUID: Swing] = [:]
     private var lightNodes: [UUID: LightsNode] = [:]
+    private var islandFronts: [UUID: CALayer] = [:]
     private lazy var frost = Frost(parent: back, screen: screen.frame)
     private lazy var rust = Rust(parent: back, screen: screen.frame)
     private lazy var cobwebs = Cobwebs(screen: screen.frame) { [unowned self] in self.layer(for: $0) }
