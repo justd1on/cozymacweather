@@ -120,7 +120,9 @@ enum WallpaperManager {
         let backups = UserDefaults.standard.dictionary(forKey: backupsKey) as? [String: String] ?? [:]
         for screen in NSScreen.screens where showsTheme(on: screen) {
             let name = screen.localizedName
-            let path = [originals[name], backups[name]].compactMap({ $0 }).first(where: { FileManager.default.fileExists(atPath: $0) })
+            // (A picture in a privacy-protected folder is trusted as is: checking it would make macOS ask for access.)
+            let path = [originals[name], backups[name]].compactMap({ $0 })
+                .first(where: { isPrivacyProtected($0) || FileManager.default.fileExists(atPath: $0) })
                 ?? fallback // the user's picture is gone: at least not the theme's
             guard let path else { continue }
             try? NSWorkspace.shared.setDesktopImageURL(URL(fileURLWithPath: path), for: screen, options: [
@@ -145,12 +147,15 @@ enum WallpaperManager {
     private static func rememberOriginal(of screen: NSScreen) {
         var saved = originals
         guard let current = NSWorkspace.shared.desktopImageURL(for: screen), !showsTheme(on: screen) else { return }
-        if saved[screen.localizedName] == current.path, FileManager.default.fileExists(atPath: current.path) { return }
+        let protected = isPrivacyProtected(current.path)
+        if saved[screen.localizedName] == current.path, protected || FileManager.default.fileExists(atPath: current.path) { return }
         saved[screen.localizedName] = current.path
         UserDefaults.standard.set(saved, forKey: originalsKey)
 
-        // Keep a copy of the user's own picture (Apple's built-in wallpapers stay where they are).
-        guard !current.path.hasPrefix("/System/"), !current.hasDirectoryPath else { return }
+        // Keep a copy of the user's own picture (Apple's built-in wallpapers stay where they are). Not of one in
+        // Downloads, Desktop, Documents, iCloud Drive or on another disk: reading it would make macOS ask the user
+        // to give CozyMacWeather access to that folder. Its path alone is enough to put it back.
+        guard !protected, !current.path.hasPrefix("/System/"), !current.hasDirectoryPath else { return }
         let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("CozyMacWeather/OriginalWallpaper", isDirectory: true)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -161,6 +166,14 @@ enum WallpaperManager {
             backups[screen.localizedName] = copy.path
             UserDefaults.standard.set(backups, forKey: backupsKey)
         }
+    }
+
+    /// Folders macOS guards with a privacy prompt ("would like to access files in your Downloads folder").
+    private static func isPrivacyProtected(_ path: String) -> Bool {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let guarded = ["Desktop", "Documents", "Downloads", "Library/Mobile Documents", "Library/CloudStorage",
+                       "Pictures/Photos Library.photoslibrary"].map { home + "/" + $0 + "/" }
+        return guarded.contains { path.hasPrefix($0) } || path.hasPrefix("/Volumes/")
     }
 
     // MARK: Thumbnails
