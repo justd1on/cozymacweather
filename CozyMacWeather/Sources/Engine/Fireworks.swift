@@ -46,7 +46,10 @@ final class Fireworks {
     private var sparks: [Spark] = []
     private var untilNext: Float = 4
     private var finaleUntil: Date?
-    private static let maxSparks = 5000
+    private static let maxSparks = 9000
+    /// How long the midnight show goes on (the sky never goes quiet in it), and the salvos' own timer.
+    static let finaleLength: TimeInterval = 300
+    private var untilSalvo: Float = 0
 
     /// Sounds the layer asks for (the caller plays them, so several displays don't all play them at once).
     var onSound: ((Sound.Effect, Float) -> Void)?
@@ -232,24 +235,103 @@ final class Fireworks {
         } else {
             banner = nil
         }
-        let finale = (justAfter || Self.testMidnight != nil) && sinceMidnight < 90
+        let finale = (justAfter || Self.testMidnight != nil) && sinceMidnight < Self.finaleLength
         if finale, finaleUntil == nil {
-            finaleUntil = now.addingTimeInterval(90 - sinceMidnight)
-            if sinceMidnight < 5 { onMidnight?() } // just struck: every firework put out goes off
+            finaleUntil = now.addingTimeInterval(Self.finaleLength - sinceMidnight)
+            if sinceMidnight < 5 { // just struck: every firework put out goes off, and the whole sky with it
+                onMidnight?()
+                openingBarrage(bounds: bounds)
+            }
         }
         if let until = finaleUntil, now > until { finaleUntil = nil }
 
+        if let until = finaleUntil, autoFinale {
+            finaleShow(dt: dt, bounds: bounds, left: Float(until.timeIntervalSince(now)))
+            return
+        }
         untilNext -= dt
         guard untilNext <= 0 else { return }
         let from = SIMD2<Float>(.random(in: bounds.x * 0.1...bounds.x * 0.9), -10)
         if finaleUntil != nil {
-            if autoFinale { launch(from: from, bounds: bounds, big: .random(in: 0...1) < 0.4, target: nearFocus()) }
-            untilNext = .random(in: 0.25...0.7)
+            untilNext = 1
         } else {
             launch(from: from, bounds: bounds)
             // Calm in the evening, busier in the last hour before midnight.
             let busy: Float = newYearsNight && toMidnight < 3600 ? 0.4 : 1
             untilNext = .random(in: 5...12) * busy
+        }
+    }
+
+    // MARK: Midnight show
+
+    /// Anywhere in the sky: across the whole width, from just above the middle up to near the menu bar.
+    private func skySpot(_ bounds: SIMD2<Float>, low: Float = 0.4, high: Float = 0.9) -> SIMD2<Float> {
+        [.random(in: bounds.x * 0.04...bounds.x * 0.96), .random(in: bounds.y * low...bounds.y * high)]
+    }
+    private func ground(_ bounds: SIMD2<Float>) -> SIMD2<Float> { [.random(in: bounds.x * 0.03...bounds.x * 0.97), -10] }
+
+    /// The first seconds after midnight: the whole sky goes up at once.
+    private func openingBarrage(bounds: SIMD2<Float>) {
+        for i in 0..<18 {
+            after(Float(i) * 0.09) { [weak self] in
+                guard let self else { return }
+                self.launch(from: self.ground(bounds), bounds: bounds, big: i % 3 == 0, sound: i % 3 == 0, target: self.skySpot(bounds, low: 0.5))
+            }
+        }
+    }
+
+    /// The finale, like the biggest New Year show over a city: rockets going up all the time all over the sky, and
+    /// every second or two a salvo — a fan, a wall across the screen, big double bangs, a carpet of crackles.
+    /// It only thins out in its last 40 seconds.
+    private func finaleShow(dt: Float, bounds: SIMD2<Float>, left: Float) {
+        let pace = max(min(left / 40, 1), 0.25) // 1 for most of it, easing off at the very end
+        untilNext -= dt
+        while untilNext <= 0 {
+            let shape: Shape? = Float.random(in: 0...1) < 0.06 ? .heart : nil
+            launch(from: ground(bounds), bounds: bounds, big: .random(in: 0...1) < 0.35, shape: shape,
+                   whistle: .random(in: 0...1) < 0.08, double: .random(in: 0...1) < 0.1, sound: .random(in: 0...1) < 0.4,
+                   target: Float.random(in: 0...1) < 0.2 ? nearFocus() ?? skySpot(bounds) : skySpot(bounds))
+            untilNext += .random(in: 0.08...0.22) / pace
+        }
+        untilSalvo -= dt
+        guard untilSalvo <= 0 else { return }
+        untilSalvo = .random(in: 1.1...2.4) / pace
+        let color = Float.random(in: 0...1)
+        switch Int.random(in: 0..<4) {
+        case 0: // a fan: one spot, rockets leaning out like fingers
+            let from = ground(bounds), n = Int.random(in: 5...7)
+            for k in 0..<n {
+                let angle = (Float(k) / Float(n - 1) - 0.5) * 0.9
+                after(Float(k) * 0.05) { [weak self] in
+                    self?.launch(from: from, bounds: bounds, color: color, peak: bounds.y * .random(in: 0.55...0.75), scale: 0.8,
+                                 angle: angle, sound: k == 0)
+                }
+            }
+        case 1: // a wall: the same burst all along the screen, left to right
+            let n = Int.random(in: 6...9), shape = Shape.allCases.filter { $0 != .heart }.randomElement()!
+            let height = Float.random(in: 0.55...0.8)
+            for k in 0..<n {
+                let x = bounds.x * (0.06 + 0.88 * Float(k) / Float(n - 1))
+                after(Float(k) * 0.07) { [weak self] in
+                    self?.launch(from: [x, -10], bounds: bounds, shape: shape, color: color, sound: k % 3 == 0,
+                                 target: [x, bounds.y * height])
+                }
+            }
+        case 2: // big double bangs high up
+            for k in 0..<Int.random(in: 2...3) {
+                after(Float(k) * 0.25) { [weak self] in
+                    guard let self else { return }
+                    self.launch(from: self.ground(bounds), bounds: bounds, big: true, double: true, target: self.skySpot(bounds, low: 0.6))
+                }
+            }
+        default: // a carpet of small crackling stars, low over the screen
+            for k in 0..<Int.random(in: 8...12) {
+                after(Float(k) * 0.06) { [weak self] in
+                    guard let self else { return }
+                    self.launch(from: self.ground(bounds), bounds: bounds, shape: .crackle, scale: 0.6, sound: k % 4 == 0,
+                                target: self.skySpot(bounds, low: 0.3, high: 0.6))
+                }
+            }
         }
     }
 
