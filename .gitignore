@@ -8,3 +8,6 @@ CozyMacWeather/build/
 __pycache__/
 *.blend1
 CozyMacWeather/assets/wallpaper-sources/
+
+# Internal planning/strategy docs — keep local, not in the public repo (manual stays, it is the source of the public PDF)
+CozyMacWeather/docs/*.md
