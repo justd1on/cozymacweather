@@ -168,7 +168,9 @@ final class LicenseManager {
                     return
                 }
                 guard status == 200, let activation = try? JSONDecoder().decode(Activation.self, from: data) else {
-                    if licenseKey == key || pendingKey == key || fresh { deactivate() }
+                    // Only clear state for the key we actually hold — never a different key someone is trying to activate
+                    // (a stray cozymacweather://activate link must not be able to wipe a valid license).
+                    if licenseKey == key || pendingKey == key { deactivate() }
                     problem = "This key is already used on \(result?.limit_activations ?? 5) Macs. Remove the license on one of them "
                         + "(Settings → License), or free up a Mac in your Polar account (the link is in your receipt email)."
                     return
@@ -188,8 +190,9 @@ final class LicenseManager {
             checking = false
             await verify(key, fresh: fresh)
         } else if (400..<500).contains(status) || result?.status != nil {
-            // not found, revoked (subscription ended) or disabled: locked again
-            if licenseKey == key || pendingKey == key || fresh { deactivate() }
+            // not found, revoked (subscription ended) or disabled: locked again — but only the key we hold, so a bad
+            // key handed to us (e.g. via a cozymacweather://activate link) can't deactivate a working license.
+            if licenseKey == key || pendingKey == key { deactivate() }
             problem = fresh ? "This license key isn't active. If your subscription ended, you can renew it on the website." :
                 "Your CozyMacWeather Unlimited subscription has ended."
         }

@@ -107,7 +107,8 @@ final class UpdateChecker {
         NSApp.activate()
         switch alert.runModal() {
         case .alertFirstButtonReturn:
-            if let url = URL(string: release.url) { NSWorkspace.shared.open(url) }
+            // Open the download page only if it's a real https link — never let the feed hand us another scheme.
+            if let url = URL(string: release.url), url.scheme?.lowercased() == "https" { NSWorkspace.shared.open(url) }
         case .alertThirdButtonReturn:
             UserDefaults.standard.set(release.version, forKey: Self.skippedKey)
         default:
