@@ -1,0 +1,195 @@
+<!DOCTYPE html>
+<!-- A tall phone-width poster of every theme's easter egg, in the website's look (for videos).
+     Rendered to PNG by make_easter_eggs.sh: 540 CSS px wide at 2x = 1080 px. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gluten:wght@500;700;800&family=Figtree:wght@400;600;700&display=block" rel="stylesheet">
+<style>
+  :root { --night:#101a3a; --night-2:#1b2a5c; --ink:#181628; --snow:#f4f7ff; --lamp:#ffc85a; --muted:#b9c3e6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 540px; }
+  body {
+    color: var(--snow); font-family: Figtree, system-ui, sans-serif; -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(700px 420px at 85% -4%, #3a4fa0 0%, transparent 60%),
+      radial-gradient(520px 380px at 0% 18%, #2a2468 0%, transparent 60%),
+      radial-gradient(600px 500px at 100% 62%, #2a2f7a 0%, transparent 60%),
+      linear-gradient(180deg, var(--night) 0%, var(--night-2) 55%, #24346e 100%);
+    position: relative; overflow: hidden; min-height: 100vh;
+  }
+  html { background: #24346e; }
+  .display { font-family: Gluten, cursive; letter-spacing: -0.01em; }
+  #snow { position: absolute; inset: 0; pointer-events: none; }
+  #snow i { position: absolute; border-radius: 50%; background: #fff; }
+  .wrap { position: relative; z-index: 1; padding: 46px 26px 54px; }
+
+  .brand { display: flex; align-items: center; justify-content: center; gap: 10px; }
+  .brand img { width: 44px; height: 44px; filter: drop-shadow(0 6px 10px rgba(0,0,20,.45)); }
+  .brand span { font-size: 21px; font-weight: 700; }
+  h1 { margin: 26px 0 0; text-align: center; font-size: 66px; line-height: .95; font-weight: 800; }
+  h1 em { font-style: normal; color: var(--lamp); text-shadow: 0 4px 0 var(--ink); }
+  .lead { margin: 18px auto 0; max-width: 440px; text-align: center; font-size: 17.5px; line-height: 1.5; color: var(--muted); }
+  .spoil { display: inline-block; margin-top: 14px; padding: 5px 14px 6px; border-radius: 999px; border: 2.5px solid var(--ink);
+           background: var(--lamp); color: var(--ink); font-weight: 700; font-size: 14px; box-shadow: 0 4px 0 var(--ink); }
+
+  .eggs { margin-top: 38px; display: flex; flex-direction: column; gap: 30px; }
+  .card { background: rgba(255,255,255,.97); color: var(--ink); border: 3px solid var(--ink); border-radius: 26px;
+          box-shadow: 0 8px 0 var(--ink); padding: 20px 20px 22px; display: flex; gap: 16px; align-items: center; }
+  .card:nth-child(odd) { transform: rotate(-0.7deg); }
+  .card:nth-child(even) { transform: rotate(0.7deg); flex-direction: row-reverse; }
+  .art { position: relative; width: 132px; height: 128px; flex-shrink: 0; }
+  .art img { position: absolute; object-fit: contain; filter: drop-shadow(0 4px 0 rgba(24,22,40,.12)); }
+  .txt { min-width: 0; }
+  .chip { display: inline-flex; align-items: center; padding: 3px 11px 4px; border-radius: 999px; border: 2px solid var(--ink);
+          background: var(--accent); color: #fff; font-weight: 700; font-size: 12.5px; text-shadow: 0 1px 0 rgba(0,0,0,.3);
+          box-shadow: 0 3px 0 var(--ink); }
+  h2 { margin: 9px 0 0; font-size: 27px; line-height: 1.02; font-weight: 700; }
+  p.t { margin: 7px 0 0; font-size: 15px; line-height: 1.45; color: #3b3a52; }
+
+  .more { margin-top: 34px; text-align: center; }
+  .more h3 { margin: 0; font-size: 34px; font-weight: 800; }
+  .more p { margin: 10px auto 0; max-width: 430px; font-size: 16.5px; line-height: 1.5; color: var(--muted); }
+  .people { display: flex; justify-content: center; gap: 6px; margin-top: 16px; }
+  .people img { height: 92px; }
+  .cta { margin-top: 30px; text-align: center; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; font-family: Gluten, cursive; font-weight: 700; font-size: 24px;
+         padding: 14px 30px 16px; border-radius: 999px; color: var(--ink); background: var(--lamp); border: 3px solid var(--ink);
+         box-shadow: 0 6px 0 var(--ink), 0 14px 40px rgba(255,200,90,.35); }
+  .url { margin-top: 14px; font-size: 15px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="snow"></div>
+<div class="wrap">
+  <div class="brand"><img src="../../Sources/Resources/Sprites/app/AppIcon.png" alt=""><span class="display">CozyMacWeather</span></div>
+  <h1 class="display">Easter eggs<br><em>everywhere.</em></h1>
+  <p class="lead">Every theme hides its own surprise on your desktop. Here's where to look.</p>
+  <div style="text-align:center"><span class="spoil">⚠ Spoilers ahead!</span></div>
+
+  <div class="eggs">
+    <div class="card" style="--accent:#e8484a">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/santa/santa_ready.png" style="left:0;top:0;width:118px;height:118px">
+        <img src="../../Sources/Resources/Sprites/xmas/gift_red.png" style="right:-4px;bottom:-4px;width:52px;height:52px">
+      </div>
+      <div class="txt"><span class="chip">Christmas</span>
+        <h2 class="display">Catch Santa</h2>
+        <p class="t">He lands on a roof and climbs down the chimney. Click him while he's up there: he tumbles into the snow, and he's yours to place anywhere.</p></div>
+    </div>
+
+    <div class="card" style="--accent:#f2c230">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/newyear/rocket.png" style="left:4px;top:0;width:78px;height:120px">
+        <img src="../../Sources/Resources/Sprites/newyear/gift_2.png" style="right:0;bottom:0;width:66px;height:66px">
+      </div>
+      <div class="txt"><span class="chip">New Year's Eve</span>
+        <h2 class="display">Midnight</h2>
+        <p class="t">The countdown hits zero, every firework you set out goes off, the whole sky lights up, and presents drop. Open them!</p></div>
+    </div>
+
+    <div class="card" style="--accent:#6aa8e0">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/rain/zeus.png" style="left:-4px;top:-2px;width:86px;height:110px">
+        <img src="../../Sources/Resources/Sprites/rain/poseidon.png" style="right:-2px;bottom:-4px;width:66px;height:108px">
+      </div>
+      <div class="txt"><span class="chip">Rain</span>
+        <h2 class="display">Zeus &amp; Poseidon</h2>
+        <p class="t">Zeus rides down on his cloud and throws thunderbolts at your widgets. Then Poseidon rises on a wave.</p></div>
+    </div>
+
+    <div class="card" style="--accent:#f59ac0">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/easter/bunny.png" style="left:0;top:0;width:96px;height:108px">
+        <img src="../../Sources/Resources/Sprites/easter/egg_2.png" style="right:30px;bottom:-2px;width:36px;height:44px">
+        <img src="../../Sources/Resources/Sprites/easter/chick.png" style="right:-4px;bottom:-2px;width:44px;height:54px">
+      </div>
+      <div class="txt"><span class="chip">Easter</span>
+        <h2 class="display">The egg hunt</h2>
+        <p class="t">The Easter Bunny hops past and hides eggs all over your desktop. Find every one, and sometimes a chick hatches out.</p></div>
+    </div>
+
+    <div class="card" style="--accent:#ff6f91">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/valentine/cupid.png" style="left:0;top:0;width:112px;height:112px">
+        <img src="../../Sources/Resources/Sprites/valentine/heart.png" style="right:-2px;bottom:0;width:46px;height:46px">
+      </div>
+      <div class="txt"><span class="chip">Valentine's Day</span>
+        <h2 class="display">Cupid's arrows</h2>
+        <p class="t">Whoever he hits falls in love and goes looking for someone. When they meet, they walk off hand in hand.</p></div>
+    </div>
+
+    <div class="card" style="--accent:#ff8a2a">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/halloween/witch.png" style="left:-4px;top:-4px;width:104px;height:92px">
+        <img src="../../Sources/Resources/Sprites/halloween/ghost.png" style="right:0;bottom:-4px;width:62px;height:70px">
+      </div>
+      <div class="txt"><span class="chip">Halloween</span>
+        <h2 class="display">The witch &amp; the ghost</h2>
+        <p class="t">The witch crosses the moon and a ghost drifts through your windows. Click the ghost and it vanishes with a spooky laugh.</p></div>
+    </div>
+
+    <div class="card" style="--accent:#e08a3a">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/thanksgiving/leafpile.png" style="left:0;bottom:6px;width:128px;height:68px">
+        <img src="../../Sources/Resources/Sprites/thanksgiving/pom_leaf.png" style="left:20px;top:4px;width:30px;height:30px;transform:rotate(-24deg)">
+        <img src="../../Sources/Resources/Sprites/thanksgiving/pom_leaf.png" style="left:74px;top:14px;width:24px;height:24px;transform:rotate(30deg)">
+      </div>
+      <div class="txt"><span class="chip">Thanksgiving</span>
+        <h2 class="display">Kick the leaves</h2>
+        <p class="t">Leaf piles sit about your desktop. Click one and the leaves fly up and drift away on the wind.</p></div>
+    </div>
+
+    <div class="card" style="--accent:#4ec46a">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/stpatrick/leprechaun_jig.png" style="left:0;top:0;width:100px;height:118px">
+        <img src="../../Sources/Resources/Sprites/stpatrick/pot.png" style="right:-4px;bottom:-2px;width:56px;height:52px">
+      </div>
+      <div class="txt"><span class="chip">St. Patrick's Day</span>
+        <h2 class="display">Catch the leprechaun</h2>
+        <p class="t">A rainbow spans the sky and he jigs along your Dock. Click him: his gold flies up and he's gone in a puff of green.</p></div>
+    </div>
+
+    <div class="card" style="--accent:#3ab8e8">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/summer/gull_down.png" style="left:0;top:0;width:84px;height:66px">
+        <img src="../../Sources/Resources/Sprites/summer/crab.png" style="left:4px;bottom:0;width:62px;height:50px">
+        <img src="../../Sources/Resources/Sprites/summer/ball.png" style="right:-2px;bottom:4px;width:56px;height:56px">
+      </div>
+      <div class="txt"><span class="chip">Summer</span>
+        <h2 class="display">Gulls, ball &amp; crab</h2>
+        <p class="t">Seagulls glide over now and then. Kick the beach ball about, and give the crab a fright.</p></div>
+    </div>
+  </div>
+
+  <div class="more">
+    <h3 class="display">…and little things everywhere.</h3>
+    <p>People wave from their windows, frozen files crack, rusty widgets get scrubbed, pumpkins light and snuff. If it looks clickable, click it.</p>
+    <div class="people">
+      <img src="../../Sources/Resources/Sprites/npcs_props/man_shovel_0.png" alt="">
+      <img src="../../Sources/Resources/Sprites/npcs_props/woman_shovel_0.png" alt="">
+    </div>
+  </div>
+
+  <div class="cta">
+    <span class="btn">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+      Download for Mac
+    </span>
+    <div class="url">cozymacweather.com</div>
+  </div>
+</div>
+<script>
+  // Soft static snow, the same every time (seeded), like the website's.
+  let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  const snow = document.getElementById("snow"), h = document.body.scrollHeight;
+  for (let k = 0; k < Math.round(h / 9); k++) {
+    const i = document.createElement("i"), s = 1.5 + rnd() * 3.5;
+    i.style.cssText = `left:${rnd() * 540}px;top:${rnd() * h}px;width:${s}px;height:${s}px;opacity:${0.25 + rnd() * 0.55}`;
+    snow.appendChild(i);
+  }
+  document.fonts.ready.then(() => { document.title = "H" + Math.ceil(document.documentElement.scrollHeight); });
+</script>
+</body>
+</html>
