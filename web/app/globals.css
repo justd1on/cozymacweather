@@ -16,7 +16,8 @@
   --font-sans: var(--font-body);
 }
 
-html { scroll-behavior: smooth; }
+/* Deep-night root so the rubber-band overscroll area (above/below the page) matches the scene instead of flashing white. */
+html { scroll-behavior: smooth; background-color: var(--night); color-scheme: dark; }
 body {
   margin: 0;
   color: var(--snow);
