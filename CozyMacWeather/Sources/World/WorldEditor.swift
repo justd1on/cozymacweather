@@ -238,9 +238,16 @@ final class WorldEditor {
 
     // MARK: Palette
 
+    static let paletteSize = CGSize(width: 820, height: 216)
+    #if DEBUG
+    /// Dev aid for `--snapshot`: the palette for `debugTheme` without opening the studio.
+    var debugTheme: Theme? { get { theme } set { theme = newValue } }
+    static var paletteForSnapshot: some View { PaletteView() }
+    #endif
+
     private func showPalette() {
         let screen = NSScreen.main ?? NSScreen.screens[0]
-        let size = CGSize(width: 820, height: 200)
+        let size = Self.paletteSize
         let dockTop = WindowTracker.shared.dockFrame.map { $0.maxY - screen.frame.minY } ?? (screen.visibleFrame.minY - screen.frame.minY)
         let origin = CGPoint(x: screen.frame.midX - size.width / 2, y: screen.frame.minY + max(dockTop, 0) + 12)
         let panel = PalettePanel(contentRect: CGRect(origin: origin, size: size), styleMask: [.borderless, .nonactivatingPanel],
@@ -545,9 +552,8 @@ private struct PaletteView: View {
             HStack(spacing: 10) {
                 Image(systemName: editor.theme?.symbol ?? "snowflake").foregroundStyle(.tint)
                 Text("\(editor.theme?.title ?? "") — Theme Studio").font(.headline)
-                Text(hint)
-                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                Spacer()
+                    .lineLimit(1).fixedSize() // never cut short: the hint has its own line below
+                Spacer(minLength: 8)
                 Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                     .popover(isPresented: $showSettings) { SettingsPopover().padding(14).frame(width: 300) }
                 Button { presetName = ""; naming = true } label: { Label("Save as Preset…", systemImage: "square.and.arrow.down.on.square") }
@@ -593,17 +599,28 @@ private struct PaletteView: View {
                     .keyboardShortcut("s", modifiers: .command)
                     .buttonStyle(.borderedProminent)
             }
-            HStack(spacing: 8) {
-                VStack(spacing: 4) {
-                    ForEach(shownCategories) { c in
-                        Button { category = c } label: {
-                            Label(c.rawValue, systemImage: c.symbol).frame(width: 96, alignment: .leading)
+            Text(hint)
+                .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            HStack(alignment: .top, spacing: 8) {
+                ScrollView(.vertical, showsIndicators: false) {
+                    VStack(spacing: 2) {
+                        ForEach(shownCategories) { c in
+                            Button { category = c } label: {
+                                HStack(spacing: 6) { // a fixed icon column, so every name starts in the same place
+                                    Image(systemName: c.symbol).frame(width: 18)
+                                    Text(c.rawValue).lineLimit(1)
+                                }
+                                .frame(width: 104, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .padding(.vertical, 3).padding(.horizontal, 6)
+                            .background(category == c ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
                         }
-                        .buttonStyle(.plain)
-                        .padding(.vertical, 3).padding(.horizontal, 6)
-                        .background(category == c ? Color.accentColor.opacity(0.25) : .clear, in: RoundedRectangle(cornerRadius: 6))
                     }
                 }
+                .frame(width: 128)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(shownItems) { item in
@@ -631,7 +648,7 @@ private struct PaletteView: View {
         }
         .controlSize(.small)
         .padding(12)
-        .frame(width: 820, height: 200)
+        .frame(width: WorldEditor.paletteSize.width, height: WorldEditor.paletteSize.height)
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.15)))
     }

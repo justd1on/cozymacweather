@@ -125,5 +125,10 @@ private func snapshot(to dir: String, pro: Bool) {
     }
 
     render(UpgradeView(time: 7.3), size: UpgradeView.size, appearance: .darkAqua, to: "upgrade.png")
+    for theme in Theme.allCases { // the Theme Studio palette of every theme: nothing in it may be cut short
+        WorldEditor.shared.debugTheme = theme
+        render(WorldEditor.paletteForSnapshot, size: WorldEditor.paletteSize, appearance: .darkAqua, to: "studio-\(theme.rawValue).png")
+    }
+    WorldEditor.shared.debugTheme = nil
 }
 #endif
