@@ -42,8 +42,14 @@ export function middleware(request: NextRequest) {
     const locked = ownerLogin(request);
     if (locked) return locked;
   }
-  // The single-segment affiliate link cozymacweather.com/<ref> is handled by app/[ref]/route.ts (Node runtime, so it
-  // can read/write the Blob store to count visitors — the Blob SDK isn't supported here on the edge).
+  // The affiliate link cozymacweather.com/<ref>: handed on to app/go/[ref]/route.ts (Node runtime, so it can reach the
+  // Blob store to count visitors — the Blob SDK doesn't run here on the edge). It sets the cookie and goes home.
+  const single = /^\/([A-Za-z0-9_-]{1,32})\/?$/.exec(url.pathname)?.[1]?.toLowerCase();
+  if (single && isRef(single)) {
+    const go = url.clone();
+    go.pathname = `/go/${single}`;
+    return NextResponse.rewrite(go);
+  }
   const ref = url.searchParams.get("ref")?.toLowerCase();
   if (ref !== undefined) {
     const clean = url.clone();
