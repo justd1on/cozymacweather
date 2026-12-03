@@ -1,33 +1,49 @@
 "use client";
 import Image from "next/image";
-import { useEffect, useState } from "react";
-import { themes } from "./themes";
+import { useEffect, useRef, useState } from "react";
+import { themes as allThemes } from "./themes";
 
-/** The themes on a Mac screen: pick one below, or let them change by themselves. */
+// The themes that have a real screenshot of the app on a MacBook screen (public/shots/<id>-mac.jpg, menu bar included).
+const SHOWN = ["christmas", "newYear", "rain", "easter", "valentine", "halloween"];
+const themes = allThemes.filter((t) => SHOWN.includes(t.id));
+
+/** The themes on a Mac screen, sliding in from the left one after another; pick one below to stop on it. */
 export default function Gallery() {
   const [i, setI] = useState(0);
+  const prev = useRef<number | null>(null);
   const [auto, setAuto] = useState(true);
   useEffect(() => {
     if (!auto) return;
-    const t = setInterval(() => setI((k) => (k + 1) % themes.length), 4200);
+    const t = setInterval(() => go((k) => (k + 1) % themes.length), 4500);
     return () => clearInterval(t);
   }, [auto]);
+  function go(next: (k: number) => number) {
+    setI((k) => {
+      const n = next(k);
+      if (n !== k) prev.current = k;
+      return n;
+    });
+  }
   const th = themes[i];
   return (
     <div className="mx-auto max-w-6xl">
-      <div className="screen relative mx-auto aspect-[1600/1041] w-full overflow-hidden">
-        {themes.map((t, k) => (
-          <Image key={t.id} src={`/shots/${t.id}.jpg`} alt={`${t.name} on a Mac desktop`} fill sizes="(max-width: 1200px) 100vw, 1150px"
-            priority={k < 2} className={`object-cover transition-opacity duration-700 ${k === i ? "opacity-100 kenburns" : "opacity-0"}`} />
-        ))}
-        <div className="absolute inset-x-0 top-0 flex h-7 items-center gap-3 bg-black/35 px-4 text-[11px] font-medium text-white/85 backdrop-blur-md">
-          <span></span><span className="font-semibold">Finder</span><span>File</span><span>Edit</span><span>View</span>
-          <span className="ml-auto">{th.name}</span>
-        </div>
+      <div className="screen relative mx-auto aspect-[2940/1912] w-full overflow-hidden">
+        {themes.map((t, k) => {
+          // The one showing sits in place, the one before it slides off to the right, the rest wait on the left.
+          const x = k === i ? "0%" : k === prev.current ? "100%" : "-100%";
+          const moving = k === i || k === prev.current;
+          return (
+            <div key={t.id} className="absolute inset-0"
+              style={{ transform: `translateX(${x})`, transition: moving ? "transform 900ms cubic-bezier(.65,0,.35,1)" : "none" }}>
+              <Image src={`/shots/${t.id}-mac.jpg`} alt={`${t.name} theme on a Mac desktop`} fill
+                sizes="(max-width: 1200px) 100vw, 1150px" priority={k < 2} className="object-cover" />
+            </div>
+          );
+        })}
       </div>
       <div className="mt-8 flex flex-wrap justify-center gap-3">
         {themes.map((t, k) => (
-          <button key={t.id} onClick={() => { setI(k); setAuto(false); }}
+          <button key={t.id} onClick={() => { go(() => k); setAuto(false); }}
             className={`chip ${k === i ? "chip-on" : ""}`} style={{ ["--accent" as string]: t.accent }}>
             <Image src={`/art/${t.sprite}.png`} alt="" width={28} height={28} className="h-7 w-7 object-contain" />
             {t.name}
