@@ -3,7 +3,7 @@ import Image from "next/image";
 import { useEffect, useRef, useState } from "react";
 import { themes as allThemes } from "./themes";
 
-// The themes that have a real screenshot of the app on a MacBook screen (public/shots/<id>-mac.jpg, menu bar included).
+// The themes that have a real screenshot of the app on a MacBook screen (public/shots/<id>-desk.jpg, menu bar cropped off).
 const SHOWN = ["christmas", "newYear", "rain", "easter", "valentine", "halloween"];
 const themes = allThemes.filter((t) => SHOWN.includes(t.id));
 
@@ -27,7 +27,7 @@ export default function Gallery() {
   const th = themes[i];
   return (
     <div className="mx-auto max-w-6xl">
-      <div className="screen relative mx-auto aspect-[2940/1912] w-full overflow-hidden">
+      <div className="screen relative mx-auto aspect-[2940/1860] w-full overflow-hidden">
         {themes.map((t, k) => {
           // The one showing sits in place, the one before it slides off to the right, the rest wait on the left.
           const x = k === i ? "0%" : k === prev.current ? "100%" : "-100%";
@@ -35,7 +35,7 @@ export default function Gallery() {
           return (
             <div key={t.id} className="absolute inset-0"
               style={{ transform: `translateX(${x})`, transition: moving ? "transform 900ms cubic-bezier(.65,0,.35,1)" : "none" }}>
-              <Image src={`/shots/${t.id}-mac.jpg`} alt={`${t.name} theme on a Mac desktop`} fill
+              <Image src={`/shots/${t.id}-desk.jpg`} alt={`${t.name} theme on a Mac desktop`} fill
                 sizes="(max-width: 1200px) 100vw, 1150px" priority={k < 2} className="object-cover" />
             </div>
           );

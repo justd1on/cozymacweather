@@ -10,7 +10,7 @@ export const metadata: Metadata = {
   metadataBase: new URL("https://cozymacweather.com"),
   title: "CozyMacWeather — your Mac desktop, alive",
   description: "Snow that piles up on your windows, Santa on your roof, fireworks at midnight, a thunderstorm with Zeus. A living desktop for your Mac.",
-  openGraph: { title: "CozyMacWeather — your Mac desktop, alive", images: ["/shots/christmas-mac.jpg"] },
+  openGraph: { title: "CozyMacWeather — your Mac desktop, alive", images: ["/shots/christmas-desk.jpg"] },
   icons: { icon: "/art/app-AppIcon.png", apple: "/art/app-AppIcon.png" },
 };
 
