@@ -60,6 +60,8 @@ final class WorldEditor {
     var onSpooks: () -> Void = {}
     var onRainbow: () -> Void = {}
     var onGulls: () -> Void = {}
+    /// Developer version: Santa flies in now (Christmas; needs a house, and Santa not caught yet).
+    var onSanta: () -> Void = {}
     /// "Make it TV": the scene becomes a Cozy TV video.
     var onMakeTV: () -> Void = {}
 
@@ -589,35 +591,8 @@ private struct PaletteView: View {
                     } message: {
                         Text("Give this scene a name. You'll find it in the Dashboard under Presets.")
                     }
-                if editor.theme == .summer {
-                    Button { editor.onGulls() } label: { Label("Seagulls", systemImage: "bird.fill") }
-                        .help("A flock of seagulls glides over now.")
-                }
-                if editor.theme == .stPatrick {
-                    Button { editor.onRainbow() } label: { Label("Rainbow", systemImage: "rainbow") }
-                        .help("A rainbow across the sky now, and the leprechaun jigging along the Dock.")
-                }
-                if editor.theme == .halloween {
-                    Button { editor.onSpooks() } label: { Label("Spooky", systemImage: "moon.stars.fill") }
-                        .help("The witch flies across the moon now, and a ghost drifts through.")
-                }
-                if editor.theme == .valentine {
-                    Button { editor.onCupid() } label: { Label("Cupid", systemImage: "heart.fill") }
-                        .help("Cupid flies past now and shoots his arrows: whoever he hits falls in love.")
-                }
-                if editor.theme == .easter {
-                    Button { editor.onEggHunt() } label: { Label("Egg Hunt", systemImage: "hare.fill") }
-                        .help("The Easter Bunny hops past now and hides eggs for you to find.")
-                }
-                if editor.theme == .rain {
-                    Button { editor.onSummonStorm() } label: { Label("Storm", systemImage: "cloud.bolt.rain.fill") }
-                        .help("Zeus comes down on his cloud and throws his thunderbolts, then Poseidon rises on a wave.")
-                }
-                #if DEBUG // developer version only (scripts/build-app.sh --dev): customers never see it
-                if editor.theme == .newYear {
-                    Button { editor.onTestMidnight() } label: { Label("Test Midnight", systemImage: "sparkles") }
-                        .help("The countdown jumps to 5 seconds and midnight happens now: fireworks and gifts. Open all the gifts to end the test.")
-                }
+                #if DEBUG // easter-egg triggers: developer version only (scripts/build-app.sh --dev); customers find them on their own
+                EasterEggButton(theme: editor.theme)
                 #endif
                 Button { editor.onMakeTV() } label: { Label("Make it TV", systemImage: "tv") }
                     .help("Turn this scene into a 4K video that loops forever, to play on your TV from a USB flash drive.")
@@ -693,27 +668,30 @@ private struct SettingsPopover: View {
                 Toggle("Bats (they scatter from the pointer)", isOn: $editor.draft.bats)
                 Toggle("The witch and ghosts drop by", isOn: $editor.draft.spooks)
                 Toggle("Cobwebs in window & widget corners", isOn: $editor.draft.cobwebs)
-                Text("Click a ghost to make it vanish, a web to tear it down, a pumpkin to snuff or light its candle. See the witch and a ghost now:")
+                Text("Click a ghost to make it vanish, a web to tear it down, a pumpkin to snuff or light its candle.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button { editor.onSpooks() } label: { Label("Spooky", systemImage: "moon.stars.fill") }
-                    .buttonStyle(.borderedProminent)
+                #if DEBUG
+                EasterEggButton(theme: editor.theme, prominent: true)
+                #endif
             }
             if editor.theme == .valentine {
                 Text("Love").font(.headline)
                 Toggle("Cupid flies by and shoots his arrows", isOn: $editor.draft.cupid)
-                Text("Whoever he hits falls in love and goes looking for someone; when they meet, they walk on hand in hand. See him now:")
+                Text("Whoever he hits falls in love and goes looking for someone; when they meet, they walk on hand in hand.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button { editor.onCupid() } label: { Label("Cupid", systemImage: "heart.fill") }
-                    .buttonStyle(.borderedProminent)
+                #if DEBUG
+                EasterEggButton(theme: editor.theme, prominent: true)
+                #endif
             }
             if editor.theme == .easter {
                 Text("Spring").font(.headline)
                 Toggle("Grass & flowers grow on windows, widgets & Dock", isOn: $editor.draft.grass)
                 Toggle("The Easter Bunny hides eggs to find", isOn: $editor.draft.eggHunt)
-                Text("Now and then the bunny hops past and hides eggs. Start a hunt now:")
+                Text("Now and then the bunny hops past and hides eggs for you to find.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button { editor.onEggHunt() } label: { Label("Egg Hunt", systemImage: "hare.fill") }
-                    .buttonStyle(.borderedProminent)
+                #if DEBUG
+                EasterEggButton(theme: editor.theme, prominent: true)
+                #endif
             }
             if editor.theme == .rain {
                 Text("Weather").font(.headline)
@@ -722,26 +700,29 @@ private struct SettingsPopover: View {
                 Toggle("Windows, widgets & Dock get wet", isOn: $editor.draft.accumulation)
                 Toggle("Thunderstorms", isOn: $editor.draft.storms)
                 Toggle("Widgets rust in the rain", isOn: $editor.draft.rust)
-                Text("Now and then Zeus and Poseidon drop by. See them now:")
+                Text("Now and then Zeus and Poseidon drop by.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button { editor.onSummonStorm() } label: { Label("Summon the Storm", systemImage: "cloud.bolt.rain.fill") }
-                    .buttonStyle(.borderedProminent)
+                #if DEBUG
+                EasterEggButton(theme: editor.theme, prominent: true)
+                #endif
             }
             if editor.theme == .summer {
                 Text("Summer").font(.headline)
                 Toggle("Seagulls glide over now and then", isOn: $editor.draft.gulls)
                 Text("Click the beach ball to kick it, the crab to make it scuttle.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button { editor.onGulls() } label: { Label("Seagulls", systemImage: "bird.fill") }
-                    .buttonStyle(.borderedProminent)
+                #if DEBUG
+                EasterEggButton(theme: editor.theme, prominent: true)
+                #endif
             }
             if editor.theme == .stPatrick {
                 Text("Shamrocks").font(.headline)
                 HStack { Text("Amount").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.intensity, in: 0...1) }
                 HStack { Text("Wind").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.wind, in: -1...1) }
                 Toggle("Rainbows and the leprechaun", isOn: $editor.draft.leprechaun)
-                Button { editor.onRainbow() } label: { Label("Rainbow", systemImage: "rainbow") }
-                    .buttonStyle(.borderedProminent)
+                #if DEBUG
+                EasterEggButton(theme: editor.theme, prominent: true)
+                #endif
             }
             if editor.theme == .thanksgiving {
                 Text("Falling Leaves").font(.headline)
@@ -764,6 +745,9 @@ private struct SettingsPopover: View {
             if editor.theme == .christmas {
                 Toggle("Christmas frame around the screen", isOn: $editor.draft.christmasFrame)
                 Toggle("Files & folders sometimes freeze", isOn: $editor.draft.frost)
+                #if DEBUG
+                EasterEggButton(theme: editor.theme, prominent: true)
+                #endif
             }
             if editor.theme == .newYear {
                 Text("Midnight").font(.headline)
@@ -776,12 +760,7 @@ private struct SettingsPopover: View {
                 #if DEBUG // developer version only
                 Text("See New Year happen now: the countdown jumps to its last 5 seconds, every firework you've put out goes off and the gifts drop. Open all the gifts and everything is back to normal.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-                Button {
-                    editor.onTestMidnight()
-                } label: {
-                    Label("Test Midnight", systemImage: "sparkles")
-                }
-                .buttonStyle(.borderedProminent)
+                EasterEggButton(theme: editor.theme, prominent: true)
                 #endif
             }
             if editor.theme?.hasWorld == true {
@@ -795,3 +774,54 @@ private struct SettingsPopover: View {
         .toggleStyle(.switch)
     }
 }
+
+#if DEBUG
+/// Developer version only: the theme's easter egg, right now — one per theme (Thanksgiving has none). Customers
+/// never see these: they come across the surprises on their own.
+private struct EasterEggButton: View {
+    let theme: Theme?
+    var prominent = false
+
+    var body: some View {
+        if let egg {
+            let button = Button(action: egg.action) { Label(egg.title, systemImage: egg.symbol) }
+                .help(egg.help)
+                .disabled(egg.disabled)
+            if prominent { button.buttonStyle(.borderedProminent) } else { button }
+        }
+    }
+
+    private typealias Egg = (title: String, symbol: String, help: String, disabled: Bool, action: () -> Void)
+
+    private var egg: Egg? {
+        let editor = WorldEditor.shared
+        switch theme {
+        case .christmas?:
+            let caught = WeatherSettings.shared.santaUnlocked
+            return ("Santa", "gift.fill",
+                    caught ? "Santa is already caught. Reset him in Dashboard → Settings → Reset Santa easter egg (debug)."
+                           : "Santa flies in now and lands on a roof (put out at least one house). Click him on the roof to catch him.",
+                    caught, editor.onSanta)
+        case .newYear?:
+            return ("Test Midnight", "sparkles",
+                    "The countdown jumps to 5 seconds and midnight happens now: fireworks and gifts. Open all the gifts to end the test.",
+                    false, editor.onTestMidnight)
+        case .rain?:
+            return ("Storm", "cloud.bolt.rain.fill", "Zeus comes down on his cloud and throws his thunderbolts, then Poseidon rises on a wave.",
+                    false, editor.onSummonStorm)
+        case .easter?:
+            return ("Egg Hunt", "hare.fill", "The Easter Bunny hops past now and hides eggs for you to find.", false, editor.onEggHunt)
+        case .valentine?:
+            return ("Cupid", "heart.fill", "Cupid flies past now and shoots his arrows: whoever he hits falls in love.", false, editor.onCupid)
+        case .halloween?:
+            return ("Spooky", "moon.stars.fill", "The witch flies across the moon now, and a ghost drifts through.", false, editor.onSpooks)
+        case .stPatrick?:
+            return ("Rainbow", "rainbow", "A rainbow across the sky now, and the leprechaun jigging along the Dock.", false, editor.onRainbow)
+        case .summer?:
+            return ("Seagulls", "bird.fill", "A flock of seagulls glides over now.", false, editor.onGulls)
+        default:
+            return nil
+        }
+    }
+}
+#endif

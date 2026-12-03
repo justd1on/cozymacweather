@@ -43,6 +43,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             WorldEditor.shared.finish(save: true)
             self?.overlays.startEggHunt()
         }
+        WorldEditor.shared.onSanta = { // Developer version's "Santa": he flies in now (needs a house)
+            WorldEditor.shared.finish(save: true)
+            CharacterEngine.summonRequested = true
+        }
         WorldEditor.shared.onSummonStorm = { [weak self] in // Theme Studio's "Summon the Storm": Zeus and Poseidon now
             WorldEditor.shared.finish(save: true)
             self?.overlays.summonStorm()
