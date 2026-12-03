@@ -61,6 +61,14 @@ final class CharacterWindow: ClickThroughWindow {
         }
     }
 
+    /// A window fills this display: hide the world (and the walking characters and glass) so only the Dock group
+    /// and the frame remain. Objects standing on the Dock stay because they live in the Dock group.
+    func setScreenFilled(_ on: Bool) {
+        world.screenFilled = on
+        actors.isHidden = on
+        glassLayer.isHidden = on
+    }
+
     /// Houses of the world on this display, with Blender's chimney / ridge / door points in display coordinates.
     func houseSpots() -> [CharacterEngine.HouseSpot] {
         (worldLayout?.placed ?? []).compactMap { p in
@@ -972,8 +980,13 @@ final class OverlayWindowManager {
                     && w.frame.width >= v.width * 0.9 && w.frame.height >= v.height * 0.85 && v.intersects(w.frame)
             }) { frames[screen.localizedName] = big.frame }
         }
-        let want = !frames.isEmpty && fullScreen.isEmpty && s.screenBars && s.hasWorld && !s.isPaused && !s.isSystemPaused
-        bars.show(want, theme: s.effectiveTheme, frames: frames)
+        // A window fills a display (short of a native full-screen space): the world hides there — only the frame and
+        // whatever stands on the Dock stay — and (when the frame is on) the menu bar and Dock get the theme's bars.
+        let filling = !frames.isEmpty && fullScreen.isEmpty && s.hasWorld && !s.isPaused && !s.isSystemPaused
+        bars.show(filling && s.screenBars, theme: s.effectiveTheme, frames: frames)
+        for overlay in overlays {
+            overlay.characterWindow.setScreenFilled(filling && frames[overlay.displayScreen.localizedName] != nil)
+        }
     }
 
     private func detectFullScreen() {

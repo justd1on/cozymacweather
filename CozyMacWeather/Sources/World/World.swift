@@ -733,6 +733,9 @@ final class WorldRenderer {
     private var windowGroups: [CGWindowID: CALayer] = [:]
     private var nodes: [UUID: CALayer] = [:]
     private var masksGeneration = -1
+    /// A window fills this display: only the Dock group (and the separate frame) should remain — the rest of the
+    /// world is hidden, so nothing lingers in the gap below or beside the window.
+    var screenFilled = false { didSet { if screenFilled != oldValue { masksGeneration = -1 } } }
     private let screen: NSScreen
 
     init(screen: NSScreen, size: CGSize) {
@@ -853,9 +856,12 @@ final class WorldRenderer {
         }
         back.mask = mask(excluding: windows.map(\.frame))
         sky.mask = mask(excluding: windows.map(\.frame))
+        // A window filling the display hides everything but the Dock group (and the frame, which is a separate window).
+        back.isHidden = screenFilled
+        sky.isHidden = screenFilled
         for (id, group) in windowGroups {
             guard let index = windows.firstIndex(where: { $0.id == id }) else { group.isHidden = true; continue }
-            group.isHidden = false
+            group.isHidden = screenFilled
             group.mask = mask(excluding: windows[..<index].map(\.frame))
         }
         for (id, group) in windowGroups where !windows.contains(where: { $0.id == id }) && group.sublayers?.isEmpty ?? true {
