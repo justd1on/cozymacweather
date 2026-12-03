@@ -295,7 +295,8 @@ final class LightsNode {
         bulbs = (0..<count).map { i in
             let color = palette[i % palette.count]
             let holder = CALayer() // turns with the wire; the bulb hangs below it
-            holder.bounds = CGRect(x: -4, y: -9, width: 8, height: 10)
+            holder.bounds = CGRect(x: -4, y: -9, width: 8, height: 9)
+            holder.anchorPoint = CGPoint(x: 0.5, y: 1) // its top edge (y 0, the socket) on the wire, the bulb hanging below
             let socket = CALayer()
             socket.frame = CGRect(x: -1.6, y: -2, width: 3.2, height: 2.4)
             socket.backgroundColor = Lights.wire

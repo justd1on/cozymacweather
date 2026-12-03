@@ -49,6 +49,11 @@ final class DesktopToysEngine {
     private let isPrimary: Bool
 
     private(set) var toys: [Toy] = []
+    /// Another theme came on: snowballs and snowmen were made of its snow, so they go with it.
+    func meltSnow() {
+        toys.removeAll { $0.kind == .snowball }
+        grab = nil
+    }
     private(set) var clouds: [Cloud] = []
     private var nextID = 1
     private var plow: Plow?

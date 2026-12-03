@@ -98,6 +98,13 @@ final class ParticleSystem {
 
     init(bounds: SIMD2<Float>) { self.bounds = bounds }
 
+    /// Another theme came on: nothing of the last one's weather stays, falling or lying.
+    func clearAll() {
+        particles.removeAll(keepingCapacity: true)
+        extras.removeAll(); debris.removeAll()
+        bins.clear()
+    }
+
     /// - Parameter plow: whether a fast cursor may plow drifts (off while the user drags a toy).
     func update(dt: Float, mode: WeatherMode, target: Int, wind: Float, cursor: SIMD2<Float>, plow: Bool,
                 screen: CGRect, accumulate: Bool, melting: Bool) {

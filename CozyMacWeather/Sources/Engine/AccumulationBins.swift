@@ -784,6 +784,20 @@ final class AccumulationBins {
         return best
     }
 
+    /// Another theme came on: every drift, puddle and lump still waiting to fall goes at once (Rain must not
+    /// open on Christmas's snow).
+    func clear() {
+        for id in surfaces.keys {
+            guard var s = surfaces[id] else { continue }
+            let n = s.snow.count
+            s.snow = Array(repeating: 0, count: n); s.water = Array(repeating: 0, count: n)
+            if !s.packed.isEmpty { s.packed = Array(repeating: 0, count: s.packed.count) }
+            s.overflow = .zero; s.spillBank = .zero; s.dropBank = .zero; s.drips = .zero; s.spill = 0; s.tumbleBank = 0
+            surfaces[id] = s
+        }
+        released.removeAll()
+    }
+
     /// Removes a fraction of the snow in the bin under x and returns how much was taken.
     #if DEBUG
     /// Dev aid (`--deep-snow`): every visible surface half full, to watch the shovellers at work.

@@ -89,6 +89,7 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
     private var capturesMouse = false
     private let startTime = CACurrentMediaTime()
     private var lastTime = CACurrentMediaTime()
+    private var lastTheme: Theme?
 
     init(screen: NSScreen) {
         let frame = screen.frame
@@ -177,6 +178,10 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         }
         #endif
 
+        if settings.effectiveTheme != lastTheme { // a new theme starts clean: no snow left from Christmas
+            if lastTheme != nil { particles.clearAll(); toys.meltSnow() }
+            lastTheme = settings.effectiveTheme
+        }
         particles.fireworksOn = settings.effectiveTheme == .newYear
         particles.update(dt: dt, mode: mode, target: min(max(target, 0), Self.maxParticles),
                          wind: Float(settings.wind), cursor: cursor, plow: !toys.isInteracting,
