@@ -589,10 +589,12 @@ private struct PaletteView: View {
                     Button { editor.onSummonStorm() } label: { Label("Storm", systemImage: "cloud.bolt.rain.fill") }
                         .help("Zeus comes down on his cloud and throws his thunderbolts, then Poseidon rises on a wave.")
                 }
+                #if DEBUG // developer version only (scripts/build-app.sh --dev): customers never see it
                 if editor.theme == .newYear {
                     Button { editor.onTestMidnight() } label: { Label("Test Midnight", systemImage: "sparkles") }
                         .help("The countdown jumps to 5 seconds and midnight happens now: fireworks and gifts. Open all the gifts to end the test.")
                 }
+                #endif
                 Button("Dashboard") { editor.finish(save: true, toDashboard: true) }
                 Button("Cancel") { editor.finish(save: false) }
                 Button("Save") { editor.finish(save: true) }
@@ -745,6 +747,7 @@ private struct SettingsPopover: View {
                 } label: {
                     Text("Time zone: \(TimeZonePicker.city(WeatherSettings.shared.newYearZone))")
                 }
+                #if DEBUG // developer version only
                 Text("See New Year happen now: the countdown jumps to its last 5 seconds, every firework you've put out goes off and the gifts drop. Open all the gifts and everything is back to normal.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 Button {
@@ -753,6 +756,7 @@ private struct SettingsPopover: View {
                     Label("Test Midnight", systemImage: "sparkles")
                 }
                 .buttonStyle(.borderedProminent)
+                #endif
             }
             if editor.theme?.hasWorld == true {
                 Text("Screen").font(.headline)

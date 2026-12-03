@@ -2,8 +2,27 @@
 # Builds build/CozyMacWeather.app from the SwiftPM release build.
 #   scripts/build-app.sh                         # ad-hoc signed, for local testing
 #   SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh   # for notarization
+#   scripts/build-app.sh --dev                   # the owner's developer version: build/CozyMacWeather Dev.app
+#                                                # (Test Midnight and the other dev tools; never uploaded, no zip)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+
+if [[ "${1:-}" == "--dev" ]]; then
+    # Optimized like the release, but with DEBUG on, built apart so it never mixes with the customers' build.
+    swift build -c release -Xswiftc -DDEBUG --scratch-path .build-dev
+    APP="build/CozyMacWeather Dev.app"
+    rm -rf "$APP"
+    mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+    cp .build-dev/release/CozyMacWeather "$APP/Contents/MacOS/CozyMacWeather"
+    cp Support/Info.plist "$APP/Contents/"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleName CozyMacWeather Dev" "$APP/Contents/Info.plist" 2>/dev/null || true
+    cp Support/AppIcon.icns "$APP/Contents/Resources/"
+    cp -R Sources/Resources/Sprites Sources/Resources/Wallpapers Sources/Resources/Sounds Sources/Resources/Coupons "$APP/Contents/Resources/"
+    cp Sources/Renderer/Shaders.metal "$APP/Contents/Resources/"
+    codesign --force --options runtime --timestamp=none --sign - "$APP"
+    echo "Built $APP (developer version: keep it to yourself, never upload it)"
+    exit 0
+fi
 
 # Universal (Apple silicon + Intel): each architecture on its own, then joined (a multi-arch SwiftPM build would need
 # Xcode's Metal toolchain for the shader file).
