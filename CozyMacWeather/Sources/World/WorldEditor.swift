@@ -149,12 +149,36 @@ final class WorldEditor {
             .filter { $0.1 < 60 }.min { $0.1 < $1.1 }?.0
     }
 
+    /// The widget or window whose bottom edge is just above `p` (a lamp clicked there hangs from it).
+    static func underside(above p: CGPoint, in layout: WorldLayout) -> WorldSurface? {
+        layout.surfaces.compactMap { s -> (WorldSurface, CGFloat)? in
+            guard let bottom = layout.underside(of: s), p.x >= min(s.from.x, s.to.x), p.x <= max(s.from.x, s.to.x),
+                  bottom - p.y >= -10, bottom - p.y < 140 else { return nil }
+            return (s, bottom - p.y)
+        }.min { $0.1 < $1.1 }?.0
+    }
+
+    /// Where a hanging lamp put at `p` would be tied, and what to call that place.
+    func hangSpot(at p: CGPoint, in layout: WorldLayout, screen: NSScreen) -> (hook: CGPoint, label: String)? {
+        guard let a = anchor(for: WorldArt.lamp, at: p, in: layout, screen: screen), let hook = layout.hook(for: a) else { return nil }
+        switch a.kind {
+        case .icon: return (hook, "Hang it on \(a.key)")
+        case .widget: return (hook, "Hang it under this widget")
+        case .window: return (hook, "Hang it under this window")
+        default: return (hook, "Hang it from the top of the screen")
+        }
+    }
+
     /// Islands float where they are put; lamps hang from the nearest folder; everything else drops onto the surface
     /// below the pointer.
     func anchor(for kind: String, at p: CGPoint, in layout: WorldLayout, screen: NSScreen, ignoring: UUID? = nil) -> WorldAnchor? {
         let size = screen.frame.size
-        if WorldArt.isHanging(kind) {
-            return Self.folder(near: p, in: layout).map { WorldAnchor(kind: .icon, key: $0.name, screen: screen.localizedName, x: 0) }
+        if WorldArt.isHanging(kind) { // a folder near the pointer; else the widget or window above it; else the screen's top
+            if let f = Self.folder(near: p, in: layout) { return WorldAnchor(kind: .icon, key: f.name, screen: screen.localizedName, x: 0) }
+            if let s = Self.underside(above: p, in: layout) {
+                return WorldAnchor(kind: s.anchorKind, key: s.key, screen: screen.localizedName, x: s.fraction(of: p.x), y: -1)
+            }
+            return WorldAnchor(kind: .free, screen: screen.localizedName, x: Double(p.x / size.width), y: -1)
         }
         if WorldArt.isIsland(kind) {
             return WorldAnchor(kind: .free, screen: screen.localizedName, x: Double(p.x / size.width), y: Double(p.y / size.height))
@@ -351,19 +375,18 @@ private final class EditorCanvas: NSView {
         let draggedKind = dragging.flatMap { id in editor.objects.first { $0.id == id }?.kind }
         let lamp = WorldArt.isHanging(editor.held?.kind ?? "") || WorldArt.isHanging(draggedKind ?? "")
         let stringing = Lights.isString(editor.held?.kind ?? "")
-        if lamp { // only the folder it would hang from
-            if let p = pointer, let f = WorldEditor.folder(near: p, in: layout) {
+        if lamp, let p = pointer { // the folder it would hang from (highlighted), and where it's tied
+            if let f = WorldEditor.folder(near: p, in: layout) {
                 let r = f.picture.insetBy(dx: -5, dy: -5)
                 ctx.addPath(CGPath(roundedRect: r, cornerWidth: 10, cornerHeight: 10, transform: nil))
                 ctx.setStrokeColor(accent.withAlphaComponent(0.9).cgColor); ctx.setLineWidth(2.5)
                 ctx.setShadow(offset: .zero, blur: 8, color: accent.withAlphaComponent(0.8).cgColor)
                 ctx.strokePath()
                 ctx.setShadow(offset: .zero, blur: 0, color: nil)
-                label("Hang it on \(f.name)", at: CGPoint(x: r.minX, y: r.maxY + 6))
-            } else if layout.folders.isEmpty {
-                label(DesktopIcons.shared.available ? "Lamps hang from folders on the desktop — there are none here"
-                                                    : "Lamps hang from folders: allow Accessibility in Settings to see them",
-                      at: CGPoint(x: (pointer?.x ?? 40) + 14, y: (pointer?.y ?? 40) + 14))
+            }
+            if let spot = editor.hangSpot(at: p, in: layout, screen: screen) {
+                knot(ctx, at: spot.hook, accent)
+                label(spot.label, at: CGPoint(x: spot.hook.x + 12, y: spot.hook.y - 30))
             }
         }
         // the selection
@@ -395,8 +418,7 @@ private final class EditorCanvas: NSView {
         if let item = editor.held, !stringing, let p = pointer, let art = WorldArt.art(item.kind) {
             let size = CGSize(width: item.height * art.aspect, height: item.height)
             var base = p
-            if lamp, let f = WorldEditor.folder(near: p, in: layout) {
-                let hook = WorldLayout.lampHook(f.picture)
+            if lamp, let hook = editor.hangSpot(at: p, in: layout, screen: screen)?.hook {
                 base = CGPoint(x: hook.x, y: hook.y - WorldArt.lampString)
                 ctx.setStrokeColor(CGColor(srgbRed: 24 / 255, green: 22 / 255, blue: 40 / 255, alpha: 0.7)); ctx.setLineWidth(1.1)
                 ctx.move(to: hook); ctx.addLine(to: base); ctx.strokePath()

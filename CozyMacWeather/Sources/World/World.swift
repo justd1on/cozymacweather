@@ -22,7 +22,7 @@ struct WorldAnchor: Codable, Equatable {
     var key = ""               // window: owning app; widget: its title; island: the island's id; icon: the folder's name
     var screen: String
     var x: Double              // position along the surface, 0…1 (free: fraction of the screen width)
-    var y: Double = 0          // free only: fraction of the screen height
+    var y: Double = 0          // free only: fraction of the screen height (a hanging lamp: −1, it hangs from above)
 }
 
 enum WorldCategory: String, CaseIterable, Identifiable {
@@ -503,6 +503,31 @@ struct WorldLayout {
     /// Strings of lights: where their two ends are now, and the windows that hide them.
     var lights: [(object: WorldObject, a: CGPoint, b: CGPoint, layer: Layer)] = []
 
+    /// The top of the usable screen, right under the menu bar (display-local): a lamp hangs from it when it isn't
+    /// tied to a folder or under a window.
+    var ceiling: CGFloat = 0
+
+    /// Where a hanging lamp's (or spider's) string is tied: under its folder, under the bottom edge of a widget or a
+    /// window, or from the top of the screen.
+    func hook(for a: WorldAnchor) -> CGPoint? {
+        switch a.kind {
+        case .icon: return folders.first { $0.name == a.key }.map { Self.lampHook($0.picture) }
+        case .free: return CGPoint(x: a.x * screen.width, y: ceiling)
+        case .window, .widget:
+            guard let s = surface(for: a), let bottom = underside(of: s) else { return nil }
+            return CGPoint(x: s.point(at: a.x).x, y: bottom)
+        default: return nil
+        }
+    }
+
+    /// The bottom edge of a widget's or a window's surface (display-local y).
+    func underside(of s: WorldSurface) -> CGFloat? {
+        switch s.kind {
+        case .window(let w), .widget(let w): return w.frame.minY - screen.minY
+        default: return nil
+        }
+    }
+
     /// Where a lamp's string is tied: the folder picture's lower right corner.
     static func lampHook(_ picture: CGRect) -> CGPoint { CGPoint(x: picture.maxX - 9, y: picture.minY + 8) }
 
@@ -521,6 +546,7 @@ struct WorldLayout {
         }
         surfaces.append(WorldSurface(kind: .floor, from: .zero, to: CGPoint(x: screen.frame.width, y: 0)))
         let usableTop = screen.visibleFrame.maxY - screen.frame.minY - 2 // a top right under the menu bar is hidden by it
+        ceiling = usableTop
         for w in tracker.windows where w.frame.intersects(screen.frame) {
             let f = local(w.frame)
             guard f.maxY < usableTop else { continue }
@@ -565,6 +591,9 @@ struct WorldLayout {
             let a = object.anchor
             var base: CGPoint?, layer = Layer.back
             switch a.kind {
+            case _ where WorldArt.isHanging(object.kind): // on its string, from wherever it's tied; gone with that
+                if let hook = hook(for: a) { base = CGPoint(x: hook.x, y: hook.y - WorldArt.lampString) }
+                if a.kind == .window, let s = surface(for: a), case .window(let w) = s.kind { layer = .window(w.id) }
             case .free:
                 base = CGPoint(x: a.x * screen.frame.width, y: a.y * screen.frame.height)
             case .dock:
