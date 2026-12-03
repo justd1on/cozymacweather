@@ -112,6 +112,9 @@ final class ThemeStore {
         }
         // Every launch starts on a fresh canvas: the settings stay, the placed things don't (scenes worth keeping
         // are saved as presets).
+        #if DEBUG // dev aid: `--keep-scene` starts with the last saved scene (to replay a placed world)
+        if CommandLine.arguments.contains("--keep-scene") { return }
+        #endif
         for key in configs.keys { configs[key]?.world = [] }
     }
 

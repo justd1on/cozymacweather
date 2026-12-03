@@ -1141,7 +1141,11 @@ final class WorldRenderer {
     func host(for surface: SurfaceID?, x: CGFloat) -> CALayer? {
         switch surface {
         case .dock?: return dock
-        case .window(let id)?: return groupLayer(.window(id))
+        case .window(let id)?:
+            // A desktop widget is behind every window, like the back group (things placed on it are drawn there
+            // too); a window group would stay hidden, as widgets aren't in the windows it's masked against.
+            if WindowTracker.shared.windows.contains(where: { $0.id == id && $0.isWidget }) { return back }
+            return groupLayer(.window(id))
         case .island?: return back
         case .floor?: return nil // the bottom edge of the screen is in front of every window, like the Dock
         case nil: return nil

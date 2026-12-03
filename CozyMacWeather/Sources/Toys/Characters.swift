@@ -373,6 +373,15 @@ final class CharacterEngine {
 
         // Placed people: Theme Studio shows them as pictures while editing; otherwise they live on their surface.
         let placed = WorldEditor.shared.isEditing ? [] : people
+        #if DEBUG // dev aid: `--log-people` — the placed people and why each is or isn't out
+        if CommandLine.arguments.contains("--log-people"), Int(now * 2) != Int((now - Double(dt)) * 2) {
+            let info = placed.map { spot -> String in
+                let s = spot.surface.flatMap { bins.surfaces[$0] }
+                return "\(spot.style) on \(spot.surface.map { "\($0)" } ?? "air") x=\(Int(spot.x)) bins=\(s == nil ? "none" : s!.present ? "present" : "gone") out=\(walkers.contains { $0.person == spot.id })"
+            }
+            FileHandle.standardError.write("people \(people.count) editing=\(WorldEditor.shared.isEditing): \(info.joined(separator: "; "))\n".data(using: .utf8)!)
+        }
+        #endif
         let ids = Set(placed.map(\.id))
         walkers.removeAll { w in w.person.map { !ids.contains($0) && grab?.id != w.id } ?? false }
         for spot in placed where !walkers.contains(where: { $0.person == spot.id }) {
