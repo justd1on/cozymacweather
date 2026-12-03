@@ -52,7 +52,7 @@ final class Storm {
     private func tick() {
         let now = CACurrentMediaTime()
         guard !visiting else { return }
-        if now >= nextVisit {
+        if now >= nextVisit, !CozyTV.quiet { // (lightning still strikes in a quiet Cozy TV video: it's the weather)
             nextVisit = now + .random(in: 420...900)
             nextStrike = now + 30
             visit()

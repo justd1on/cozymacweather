@@ -32,7 +32,7 @@ final class Cupid {
             #endif
             let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, !self.flying, CACurrentMediaTime() >= self.nextVisit else { return }
+                    guard let self, !self.flying, !CozyTV.quiet, CACurrentMediaTime() >= self.nextVisit else { return }
                     self.nextVisit = CACurrentMediaTime() + .random(in: 420...900)
                     self.visit()
                 }

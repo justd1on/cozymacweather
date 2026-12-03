@@ -130,5 +130,6 @@ private func snapshot(to dir: String, pro: Bool) {
         render(WorldEditor.paletteForSnapshot, size: WorldEditor.paletteSize, appearance: .darkAqua, to: "studio-\(theme.rawValue).png")
     }
     WorldEditor.shared.debugTheme = nil
+    render(CozyTV.snapshotCards, size: CGSize(width: 540, height: 520), appearance: .darkAqua, to: "cozytv.png")
 }
 #endif

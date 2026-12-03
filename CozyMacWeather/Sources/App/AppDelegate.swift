@@ -47,6 +47,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             WorldEditor.shared.finish(save: true)
             self?.overlays.summonStorm()
         }
+        WorldEditor.shared.onMakeTV = { // Theme Studio's "Make it TV"
+            if let theme = WorldEditor.shared.theme { CozyTV.shared.start(theme) }
+        }
+        CozyTV.shared.surprise = { [weak self] theme in // "With Surprises": the theme's big moment, while it's filmed
+            guard let overlays = self?.overlays else { return }
+            switch theme {
+            case .christmas: CharacterEngine.summonRequested = true
+            case .newYear: overlays.startMidnightTest()
+            case .rain: overlays.summonStorm()
+            case .easter: overlays.startEggHunt()
+            case .valentine: overlays.callCupid()
+            case .halloween: overlays.summonSpooks()
+            case .stPatrick: overlays.showRainbow()
+            case .summer: overlays.sendGulls()
+            default: break
+            }
+        }
+        CozyTV.shared.surpriseDone = { [weak self] theme in
+            if theme == .newYear { self?.overlays.endMidnightTest() } // the gifts go, the show stops
+        }
+        CozyTV.shared.keepEditing = { [weak self] theme in self?.openStudio(theme) }
         // The theme's wallpaper is only on the desktop while a theme plays (it is given back on quit). Left over from
         // a crash or a forced quit: the user's own comes back now.
         if let theme = WeatherSettings.shared.effectiveTheme { WallpaperManager.apply(theme) }
@@ -356,6 +377,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         updateShowcase()
     }
 
+    /// ⌃⌥⌘T: Theme Studio for the theme that's on (no theme: the Dashboard, to pick one).
+    func openStudio(_ wanted: Theme? = nil) {
+        guard !WorldEditor.shared.isEditing, !CozyTV.shared.isBusy else { return }
+        let s = WeatherSettings.shared
+        guard let theme = wanted ?? (s.isPaused ? nil : s.effectiveTheme) else { showDashboard(); return }
+        if s.effectiveTheme != theme { open(theme); return }
+        dashboard?.orderOut(nil)
+        WorldEditor.shared.onExit = { [weak self] toDashboard in
+            if toDashboard { self?.showDashboard() }
+            self?.updateShowcase()
+        }
+        WorldEditor.shared.begin(theme)
+        updateShowcase()
+    }
+
     /// Minimises every window of the other apps (needs Accessibility; without it they are hidden instead, like ⌥⌘H).
     private func clearDesktop() {
         guard AXIsProcessTrusted() else { NSApp.hideOtherApplications(nil); return }
@@ -472,7 +508,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     // MARK: Global hotkeys
 
-    /// ⌃⌥⌘L toggles pause, ⌃⌥⌘W toggles the dashboard. Carbon hotkeys work without Accessibility permission.
+    /// ⌃⌥⌘L toggles pause, ⌃⌥⌘W toggles the dashboard, ⌃⌥⌘T opens Theme Studio. Carbon hotkeys work without Accessibility permission.
     private func registerHotKeys() {
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
@@ -483,6 +519,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                 MainActor.assumeIsolated {
                     if id.id == 1 {
                         WeatherSettings.shared.isPaused.toggle()
+                    } else if id.id == 3 {
+                        (NSApp.delegate as? AppDelegate)?.openStudio()
                     } else {
                         (NSApp.delegate as? AppDelegate)?.toggleDashboard()
                     }
@@ -491,7 +529,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             return noErr
         }, 1, &spec, nil, nil)
 
-        for (number, key) in [(UInt32(1), kVK_ANSI_L), (2, kVK_ANSI_W)] {
+        for (number, key) in [(UInt32(1), kVK_ANSI_L), (2, kVK_ANSI_W), (3, kVK_ANSI_T)] {
             var ref: EventHotKeyRef?
             RegisterEventHotKey(UInt32(key), UInt32(controlKey | optionKey | cmdKey),
                                 EventHotKeyID(signature: OSType(0x434D_5745), id: number), // 'CMWE'

@@ -81,7 +81,7 @@ final class EggHunt {
 
     private func tick() {
         let now = CACurrentMediaTime()
-        if !EggHuntBoard.shared.active, bunny == nil, now >= nextHunt {
+        if !EggHuntBoard.shared.active, bunny == nil, !CozyTV.quiet, now >= nextHunt {
             nextHunt = now + .random(in: 600...1200)
             start()
         }

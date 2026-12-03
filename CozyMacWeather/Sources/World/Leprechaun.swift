@@ -44,6 +44,7 @@ final class Leprechaun {
 
     private func tick() {
         let now = CACurrentMediaTime()
+        if CozyTV.quiet { return }
         if !rainbowUp, now >= nextRainbow { nextRainbow = now + .random(in: 240...480); rainbow() }
         if dancer == nil, now >= nextVisit { nextVisit = now + .random(in: 300...600); jig() }
     }

@@ -65,6 +65,7 @@ final class Spooky {
         last = now
         if batsWanted, bats.isEmpty { spawnBats() }
         moveBats(dt)
+        if CozyTV.quiet { return } // a Cozy TV video without surprises
         if ghost == nil, now >= nextGhost { nextGhost = now + .random(in: 150...360); floatGhost() }
         if !witchFlying, now >= nextWitch { nextWitch = now + .random(in: 480...900); flyWitch() }
     }

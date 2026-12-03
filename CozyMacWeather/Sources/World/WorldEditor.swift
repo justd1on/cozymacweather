@@ -60,6 +60,8 @@ final class WorldEditor {
     var onSpooks: () -> Void = {}
     var onRainbow: () -> Void = {}
     var onGulls: () -> Void = {}
+    /// "Make it TV": the scene becomes a Cozy TV video.
+    var onMakeTV: () -> Void = {}
 
     @ObservationIgnored private var overlays: [EditorOverlay] = []
     @ObservationIgnored private var palette: NSPanel?
@@ -238,7 +240,7 @@ final class WorldEditor {
 
     // MARK: Palette
 
-    static let paletteSize = CGSize(width: 820, height: 216)
+    static let paletteSize = CGSize(width: 900, height: 216)
     #if DEBUG
     /// Dev aid for `--snapshot`: the palette for `debugTheme` without opening the studio.
     var debugTheme: Theme? { get { theme } set { theme = newValue } }
@@ -595,6 +597,8 @@ private struct PaletteView: View {
                         .help("The countdown jumps to 5 seconds and midnight happens now: fireworks and gifts. Open all the gifts to end the test.")
                 }
                 #endif
+                Button { editor.onMakeTV() } label: { Label("Make it TV", systemImage: "tv") }
+                    .help("Turn this scene into a 4K video that loops forever, to play on your TV from a USB flash drive.")
                 Button("Dashboard") { editor.finish(save: true, toDashboard: true) }
                 Button("Cancel") { editor.finish(save: false) }
                 Button("Save") { editor.finish(save: true) }

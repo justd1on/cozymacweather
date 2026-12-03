@@ -405,8 +405,8 @@ final class CharacterEngine {
         // (The one just knocked into the snow stays for the rest of this run.)
 
         if isPrimary, settings.isChristmas, !settings.santaUnlocked, visit == nil, !houses.isEmpty { // (Santa only comes at Christmas)
-            untilVisit -= dt
-            if untilVisit <= 0 || Self.summonRequested { startVisit() }
+            if !CozyTV.quiet { untilVisit -= dt }
+            if (untilVisit <= 0 && !CozyTV.quiet) || Self.summonRequested { startVisit() }
         }
     }
 

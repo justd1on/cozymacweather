@@ -27,7 +27,7 @@ final class Gulls {
             #endif
             let t = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
                 MainActor.assumeIsolated {
-                    guard let self, !self.flying, CACurrentMediaTime() >= self.next else { return }
+                    guard let self, !self.flying, !CozyTV.quiet, CACurrentMediaTime() >= self.next else { return }
                     self.next = CACurrentMediaTime() + .random(in: 90...220)
                     self.fly()
                 }

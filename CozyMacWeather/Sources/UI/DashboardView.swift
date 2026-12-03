@@ -61,6 +61,7 @@ struct DashboardView: View {
                     .help("The coupons from your New Year presents")
                 }
                 if license.isPro { Badge(text: "UNLIMITED", color: .orange) }
+                CozyTVButton()
                 if settings.hasTheme {
                     Button {
                         settings.theme = nil // off: the desktop and the user's own wallpaper come back
@@ -381,6 +382,7 @@ struct SettingsView: View {
             Section("Keyboard shortcuts") {
                 LabeledContent("Show or hide CozyMacWeather", value: "⌃⌥⌘W")
                 LabeledContent("Pause the weather", value: "⌃⌥⌘L")
+                LabeledContent("Open Theme Studio", value: "⌃⌥⌘T")
                 LabeledContent("Save in Theme Studio", value: "⌘S or ⌃S")
             }
 
@@ -442,5 +444,27 @@ struct SettingsView: View {
 
     private func activate() {
         if license.activate(key: keyInput) { keyInput = "" }
+    }
+}
+
+/// The Dashboard's "Cozy TV": opens Movies › Cozy TV in Finder; the ? next to it says what it is.
+private struct CozyTVButton: View {
+    @State private var showHelp = false
+    var body: some View {
+        HStack(spacing: 4) {
+            Button { CozyTV.openFolder() } label: { Label("Cozy TV", systemImage: "tv") }
+                .help("Your Cozy TV videos in Finder")
+            Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .popover(isPresented: $showHelp, arrowEdge: .bottom) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Cozy TV").font(.headline)
+                        Text("A theme as a 4K video that loops forever, for your TV. In Theme Studio, click Make it TV: the video lands here, in Movies › Cozy TV.")
+                        Text("You need a USB flash drive: copy the video onto it, plug it into your TV and play it on repeat.")
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(14).frame(width: 300)
+                }
+        }
     }
 }
