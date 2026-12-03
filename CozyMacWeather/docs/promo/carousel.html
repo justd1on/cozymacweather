@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<!-- Instagram carousel (3:4): 1 intro, 3 slides of easter eggs (name + theme only, never what they do), 1 download.
+     Rendered by make_carousel.sh: each slide is 540x720 CSS px at 2x = 1080x1440. Open without ?s= to see all. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gluten:wght@500;700;800&family=Figtree:wght@400;600;700&display=block" rel="stylesheet">
+<style>
+  :root { --night:#101a3a; --night-2:#1b2a5c; --ink:#181628; --snow:#f4f7ff; --lamp:#ffc85a; --muted:#b9c3e6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0b1230; }
+  body { font-family: Figtree, system-ui, sans-serif; -webkit-font-smoothing: antialiased; color: var(--snow); }
+  .display { font-family: Gluten, cursive; letter-spacing: -0.01em; }
+  .slide {
+    position: relative; width: 540px; height: 720px; overflow: hidden; margin: 0 auto 20px;
+    background:
+      radial-gradient(520px 360px at 88% -6%, #3a4fa0 0%, transparent 60%),
+      radial-gradient(420px 320px at -4% 30%, #2a2468 0%, transparent 60%),
+      radial-gradient(460px 380px at 104% 92%, #2a2f7a 0%, transparent 62%),
+      linear-gradient(180deg, var(--night) 0%, var(--night-2) 58%, #24346e 100%);
+  }
+  .solo .slide { margin: 0; }
+  .snow { position: absolute; inset: 0; pointer-events: none; }
+  .snow i { position: absolute; border-radius: 50%; background: #fff; }
+  .in { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; padding: 34px 26px 30px; }
+
+  .brand { display: flex; align-items: center; justify-content: center; gap: 9px; }
+  .brand img { width: 38px; height: 38px; filter: drop-shadow(0 6px 10px rgba(0,0,20,.45)); }
+  .brand span { font-size: 19px; font-weight: 700; }
+  .brand.small img { width: 28px; height: 28px; } .brand.small span { font-size: 15px; }
+  h1 { margin: 0; text-align: center; font-weight: 800; line-height: .95; }
+  h1 em { font-style: normal; color: var(--lamp); text-shadow: 0 4px 0 var(--ink); }
+  .lead { margin: 16px auto 0; max-width: 420px; text-align: center; font-size: 18px; line-height: 1.5; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 18px 8px; border-radius: 999px; border: 2.5px solid var(--ink);
+          background: var(--lamp); color: var(--ink); font-weight: 700; font-size: 16px; box-shadow: 0 4px 0 var(--ink); }
+  .center { text-align: center; }
+
+  /* intro: the cast peeking in */
+  .cast { position: relative; height: 210px; margin-top: 8px; }
+  .cast img { position: absolute; object-fit: contain; filter: drop-shadow(0 6px 0 rgba(0,0,20,.25)); }
+  .bob { animation: none; }
+
+  /* egg slides */
+  .label { margin-top: 14px; text-align: center; font-size: 13px; font-weight: 700; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+  .eggs { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 22px; margin-top: 6px; }
+  .card { background: rgba(255,255,255,.97); color: var(--ink); border: 3px solid var(--ink); border-radius: 26px;
+          box-shadow: 0 8px 0 var(--ink); padding: 14px 20px; height: 162px; display: flex; gap: 16px; align-items: center; }
+  .card:nth-child(odd) { transform: rotate(-0.8deg); }
+  .card:nth-child(even) { transform: rotate(0.8deg); flex-direction: row-reverse; }
+  .art { position: relative; width: 150px; height: 134px; flex-shrink: 0; }
+  .art img { position: absolute; object-fit: contain; filter: drop-shadow(0 4px 0 rgba(24,22,40,.12)); }
+  .num { font-family: Gluten, cursive; font-weight: 800; font-size: 15px; color: #8a86a6; }
+  h2 { margin: 2px 0 0; font-size: 30px; line-height: 1; font-weight: 700; }
+  .where { margin-top: 10px; display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 600; color: #5a5870; }
+  .chip { display: inline-flex; align-items: center; padding: 3px 12px 4px; border-radius: 999px; border: 2px solid var(--ink);
+          background: var(--accent); color: #fff; font-weight: 700; font-size: 14px; text-shadow: 0 1px 0 rgba(0,0,0,.3); box-shadow: 0 3px 0 var(--ink); }
+  .swipe { text-align: center; font-size: 14px; font-weight: 700; color: var(--muted); margin-top: 12px; }
+
+  /* download */
+  .btn { display: inline-flex; align-items: center; gap: 12px; font-family: Gluten, cursive; font-weight: 700; font-size: 30px;
+         padding: 18px 38px 20px; border-radius: 999px; color: var(--ink); background: var(--lamp); border: 3px solid var(--ink);
+         box-shadow: 0 7px 0 var(--ink), 0 16px 50px rgba(255,200,90,.4); }
+  .bio { margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .bio svg { color: var(--lamp); }
+  .bio b { font-family: Gluten, cursive; font-size: 26px; font-weight: 700; }
+  .small { font-size: 14.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+
+<!-- 1: intro -->
+<section class="slide"><div class="snow"></div><div class="in">
+  <div class="brand"><img src="../../Sources/Resources/Sprites/app/AppIcon.png" alt=""><span class="display">CozyMacWeather</span></div>
+  <div style="flex:1;display:flex;flex-direction:column;justify-content:center">
+    <h1 class="display" style="font-size:70px">9 easter eggs<br><em>are hiding.</em></h1>
+    <p class="lead">One in every theme, right on your Mac's desktop. Swipe to meet them, and see which theme each one hides in.</p>
+    <div class="cast">
+      <img src="../../Sources/Resources/Sprites/santa/santa_ready.png" style="left:6px;top:46px;width:120px;height:130px;transform:rotate(-6deg)">
+      <img src="../../Sources/Resources/Sprites/rain/zeus.png" style="left:118px;top:6px;width:108px;height:150px;transform:rotate(4deg)">
+      <img src="../../Sources/Resources/Sprites/valentine/cupid.png" style="left:226px;top:52px;width:110px;height:110px;transform:rotate(-4deg)">
+      <img src="../../Sources/Resources/Sprites/stpatrick/leprechaun_jig.png" style="left:326px;top:18px;width:110px;height:136px;transform:rotate(5deg)">
+      <img src="../../Sources/Resources/Sprites/halloween/ghost.png" style="left:420px;top:70px;width:76px;height:86px;transform:rotate(-8deg)">
+    </div>
+  </div>
+  <div class="center"><span class="pill">Swipe to find them →</span></div>
+</div></section>
+
+<!-- 2: eggs 1–3 -->
+<section class="slide"><div class="snow"></div><div class="in">
+  <div class="brand small"><img src="../../Sources/Resources/Sprites/app/AppIcon.png" alt=""><span class="display">CozyMacWeather</span></div>
+  <div class="label">Easter eggs · 1–3</div>
+  <div class="eggs">
+    <div class="card" style="--accent:#e8484a">
+      <div class="art"><img src="../../Sources/Resources/Sprites/santa/santa_ready.png" style="left:6px;top:0;width:124px;height:130px"></div>
+      <div><div class="num">#1</div><h2 class="display">Santa</h2><div class="where">hides in <span class="chip">Christmas</span></div></div>
+    </div>
+    <div class="card" style="--accent:#f2c230">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/newyear/rocket.png" style="left:14px;top:0;width:76px;height:128px">
+        <img src="../../Sources/Resources/Sprites/newyear/gift_2.png" style="right:2px;bottom:0;width:68px;height:68px">
+      </div>
+      <div><div class="num">#2</div><h2 class="display">Midnight</h2><div class="where">hides in <span class="chip">New Year's Eve</span></div></div>
+    </div>
+    <div class="card" style="--accent:#6aa8e0">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/rain/zeus.png" style="left:0;top:-4px;width:92px;height:118px">
+        <img src="../../Sources/Resources/Sprites/rain/poseidon.png" style="right:0;bottom:-6px;width:70px;height:114px">
+      </div>
+      <div><div class="num">#3</div><h2 class="display">Zeus &amp; Poseidon</h2><div class="where">hide in <span class="chip">Rain</span></div></div>
+    </div>
+  </div>
+  <div class="swipe">Swipe for more →</div>
+</div></section>
+
+<!-- 3: eggs 4–6 -->
+<section class="slide"><div class="snow"></div><div class="in">
+  <div class="brand small"><img src="../../Sources/Resources/Sprites/app/AppIcon.png" alt=""><span class="display">CozyMacWeather</span></div>
+  <div class="label">Easter eggs · 4–6</div>
+  <div class="eggs">
+    <div class="card" style="--accent:#f59ac0">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/easter/bunny.png" style="left:0;top:0;width:104px;height:120px">
+        <img src="../../Sources/Resources/Sprites/easter/egg_2.png" style="right:8px;bottom:0;width:42px;height:50px">
+      </div>
+      <div><div class="num">#4</div><h2 class="display">The Easter Bunny</h2><div class="where">hides in <span class="chip">Easter</span></div></div>
+    </div>
+    <div class="card" style="--accent:#ff6f91">
+      <div class="art"><img src="../../Sources/Resources/Sprites/valentine/cupid.png" style="left:8px;top:0;width:128px;height:128px"></div>
+      <div><div class="num">#5</div><h2 class="display">Cupid</h2><div class="where">hides in <span class="chip">Valentine's Day</span></div></div>
+    </div>
+    <div class="card" style="--accent:#ff8a2a">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/halloween/witch.png" style="left:-4px;top:-4px;width:112px;height:100px">
+        <img src="../../Sources/Resources/Sprites/halloween/ghost.png" style="right:0;bottom:-4px;width:66px;height:74px">
+      </div>
+      <div><div class="num">#6</div><h2 class="display">The witch &amp; the ghost</h2><div class="where">hide in <span class="chip">Halloween</span></div></div>
+    </div>
+  </div>
+  <div class="swipe">Swipe for more →</div>
+</div></section>
+
+<!-- 4: eggs 7–9 -->
+<section class="slide"><div class="snow"></div><div class="in">
+  <div class="brand small"><img src="../../Sources/Resources/Sprites/app/AppIcon.png" alt=""><span class="display">CozyMacWeather</span></div>
+  <div class="label">Easter eggs · 7–9</div>
+  <div class="eggs">
+    <div class="card" style="--accent:#e08a3a">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/thanksgiving/leafpile.png" style="left:0;bottom:8px;width:146px;height:76px">
+        <img src="../../Sources/Resources/Sprites/thanksgiving/pom_leaf.png" style="left:26px;top:6px;width:32px;height:32px;transform:rotate(-24deg)">
+        <img src="../../Sources/Resources/Sprites/thanksgiving/pom_leaf.png" style="left:86px;top:16px;width:26px;height:26px;transform:rotate(30deg)">
+      </div>
+      <div><div class="num">#7</div><h2 class="display">The leaf piles</h2><div class="where">hide in <span class="chip">Thanksgiving</span></div></div>
+    </div>
+    <div class="card" style="--accent:#4ec46a">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/stpatrick/leprechaun_jig.png" style="left:0;top:0;width:106px;height:126px">
+        <img src="../../Sources/Resources/Sprites/stpatrick/pot.png" style="right:0;bottom:0;width:56px;height:52px">
+      </div>
+      <div><div class="num">#8</div><h2 class="display">The leprechaun</h2><div class="where">hides in <span class="chip">St. Patrick's Day</span></div></div>
+    </div>
+    <div class="card" style="--accent:#3ab8e8">
+      <div class="art">
+        <img src="../../Sources/Resources/Sprites/summer/gull_down.png" style="left:0;top:0;width:92px;height:72px">
+        <img src="../../Sources/Resources/Sprites/summer/crab.png" style="right:4px;bottom:2px;width:72px;height:58px">
+      </div>
+      <div><div class="num">#9</div><h2 class="display">The gulls &amp; the crab</h2><div class="where">hide in <span class="chip">Summer</span></div></div>
+    </div>
+  </div>
+  <div class="swipe">One more →</div>
+</div></section>
+
+<!-- 5: download -->
+<section class="slide"><div class="snow"></div><div class="in">
+  <div class="brand"><img src="../../Sources/Resources/Sprites/app/AppIcon.png" alt=""><span class="display">CozyMacWeather</span></div>
+  <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+    <h1 class="display" style="font-size:64px">Can you find<br><em>them all?</em></h1>
+    <div style="margin-top:34px"><span class="btn">
+      <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+      Download for Mac</span></div>
+    <div class="bio">
+      <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5m0 0l-6 6m6-6l6 6"/></svg>
+      <b>Link in bio</b>
+      <span class="small">Free download · macOS 14 or later</span>
+    </div>
+  </div>
+  <div style="position:relative;height:96px">
+    <img src="../../Sources/Resources/Sprites/npcs_props/man_shovel_0.png" style="position:absolute;left:150px;bottom:0;height:96px">
+    <img src="../../Sources/Resources/Sprites/xmas/gift_red.png" style="position:absolute;left:246px;bottom:2px;height:50px">
+    <img src="../../Sources/Resources/Sprites/npcs_props/woman_shovel_0.png" style="position:absolute;left:304px;bottom:0;height:96px">
+  </div>
+</div></section>
+
+<script>
+  // ?s=N shows only slide N (for the renderer); without it every slide is shown, one under another.
+  const n = Number(new URLSearchParams(location.search).get("s"));
+  const slides = [...document.querySelectorAll(".slide")];
+  if (n) { document.body.classList.add("solo"); slides.forEach((s, k) => { if (k !== n - 1) s.remove(); }); }
+  // Soft static snow (seeded, the same every time).
+  document.querySelectorAll(".slide").forEach((slide, k) => {
+    let seed = 11 + (n || k + 1) * 97; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const box = slide.querySelector(".snow");
+    for (let j = 0; j < 70; j++) {
+      const i = document.createElement("i"), s = 1.5 + rnd() * 3.5;
+      i.style.cssText = `left:${rnd() * 540}px;top:${rnd() * 720}px;width:${s}px;height:${s}px;opacity:${0.25 + rnd() * 0.55}`;
+      box.appendChild(i);
+    }
+  });
+</script>
+</body>
+</html>

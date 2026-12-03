@@ -1,0 +1,131 @@
+<!DOCTYPE html>
+<!-- Instagram carousel (3:4) of the themes: 1 intro, one slide per theme (its name and its two wallpapers, the
+     Animated and the painted Theme one, nothing else), 1 download. Rendered by make_carousel.sh themes-carousel.html 11.
+     Each slide is 540x720 CSS px at 2x = 1080x1440. Open without ?s= to see all. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gluten:wght@500;700;800&family=Figtree:wght@400;600;700&display=block" rel="stylesheet">
+<style>
+  :root { --night:#101a3a; --night-2:#1b2a5c; --ink:#181628; --snow:#f4f7ff; --lamp:#ffc85a; --muted:#b9c3e6; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: #0b1230; }
+  body { font-family: Figtree, system-ui, sans-serif; -webkit-font-smoothing: antialiased; color: var(--snow); }
+  .display { font-family: Gluten, cursive; letter-spacing: -0.01em; }
+  .slide {
+    position: relative; width: 540px; height: 720px; overflow: hidden; margin: 0 auto 20px;
+    background:
+      radial-gradient(520px 360px at 88% -6%, #3a4fa0 0%, transparent 60%),
+      radial-gradient(420px 320px at -4% 30%, #2a2468 0%, transparent 60%),
+      radial-gradient(460px 380px at 104% 92%, #2a2f7a 0%, transparent 62%),
+      linear-gradient(180deg, var(--night) 0%, var(--night-2) 58%, #24346e 100%);
+  }
+  .solo .slide { margin: 0; }
+  .snow { position: absolute; inset: 0; pointer-events: none; }
+  .snow i { position: absolute; border-radius: 50%; background: #fff; }
+  .in { position: relative; z-index: 1; height: 100%; display: flex; flex-direction: column; padding: 34px 26px 30px; }
+  .brand { display: flex; align-items: center; justify-content: center; gap: 9px; }
+  .brand img { width: 38px; height: 38px; filter: drop-shadow(0 6px 10px rgba(0,0,20,.45)); }
+  .brand span { font-size: 19px; font-weight: 700; }
+  h1 { margin: 0; text-align: center; font-weight: 800; line-height: .95; }
+  h1 em { font-style: normal; color: var(--lamp); text-shadow: 0 4px 0 var(--ink); }
+  .lead { margin: 16px auto 0; max-width: 420px; text-align: center; font-size: 18px; line-height: 1.5; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 8px; padding: 7px 18px 8px; border-radius: 999px; border: 2.5px solid var(--ink);
+          background: var(--lamp); color: var(--ink); font-weight: 700; font-size: 16px; box-shadow: 0 4px 0 var(--ink); }
+  .center { text-align: center; }
+
+  /* the Mac screen look from the website */
+  .screen { border-radius: 14px; border: 6px solid #0b0d18; overflow: hidden; background: #0b0d18;
+            box-shadow: 0 0 0 2px #2b2f45, 0 22px 50px rgba(0,0,20,.6), 0 0 60px rgba(120,160,255,.18); }
+  .screen img { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; }
+
+  /* a theme slide: the name, then the two wallpapers */
+  .theme .in { padding: 40px 26px 34px; }
+  .name { text-align: center; white-space: nowrap; font-size: 54px; font-weight: 800; line-height: 1; text-shadow: 0 4px 0 var(--ink); }
+  .name::after { content: ""; display: block; width: 74px; height: 7px; border-radius: 4px; margin: 14px auto 0;
+                 background: var(--accent); box-shadow: 0 3px 0 var(--ink); }
+  .pair { flex: 1; display: flex; flex-direction: column; justify-content: center; gap: 24px; padding-top: 14px; }
+  .pair .screen { width: 452px; margin: 0 auto; }
+  .pair .screen:first-child { transform: rotate(-1.2deg); }
+  .pair .screen:last-child { transform: rotate(1.2deg); }
+
+  /* intro: a fan of wallpapers */
+  .fan { position: relative; height: 250px; margin-top: 18px; }
+  .fan .screen { position: absolute; width: 250px; }
+
+  .btn { display: inline-flex; align-items: center; gap: 12px; font-family: Gluten, cursive; font-weight: 700; font-size: 30px;
+         padding: 18px 38px 20px; border-radius: 999px; color: var(--ink); background: var(--lamp); border: 3px solid var(--ink);
+         box-shadow: 0 7px 0 var(--ink), 0 16px 50px rgba(255,200,90,.4); }
+  .bio { margin-top: 26px; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+  .bio svg { color: var(--lamp); }
+  .bio b { font-family: Gluten, cursive; font-size: 26px; font-weight: 700; }
+  .small { font-size: 14.5px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="deck"></div>
+<script>
+  const W = "../../Sources/Resources/Wallpapers/", ICON = "../../Sources/Resources/Sprites/app/AppIcon.png";
+  const themes = [ // the app's order and the website's accent colours
+    ["christmas", "Christmas", "#e8484a"], ["newYear", "New Year's Eve", "#f2c230"], ["rain", "Rain", "#6aa8e0"],
+    ["easter", "Easter", "#f59ac0"], ["valentine", "Valentine's Day", "#ff6f91"], ["halloween", "Halloween", "#ff8a2a"],
+    ["thanksgiving", "Thanksgiving", "#e08a3a"], ["stPatrick", "St. Patrick's Day", "#4ec46a"], ["summer", "Summer", "#3ab8e8"],
+  ];
+  const brand = `<div class="brand"><img src="${ICON}" alt=""><span class="display">CozyMacWeather</span></div>`;
+  const screen = (src, style = "") => `<div class="screen" style="${style}"><img src="${src}" alt=""></div>`;
+  const slides = [];
+
+  slides.push(`<section class="slide"><div class="snow"></div><div class="in">${brand}
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center">
+      <h1 class="display" style="font-size:62px">9 themes<br><em>for your Mac.</em></h1>
+      <p class="lead">Every theme turns your desktop into its own little world. Swipe through them all.</p>
+      <div class="fan">
+        ${screen(W + "animated/christmas.jpg", "left:-6px;top:58px;transform:rotate(-8deg)")}
+        ${screen(W + "theme/halloween.jpg", "left:240px;top:70px;transform:rotate(7deg)")}
+        ${screen(W + "animated/summer.jpg", "left:118px;top:16px;transform:rotate(-1deg);z-index:2")}
+      </div>
+    </div>
+    <div class="center"><span class="pill">Swipe to see them →</span></div>
+  </div></section>`);
+
+  for (const [id, name, accent] of themes) slides.push(`<section class="slide theme" style="--accent:${accent}"><div class="snow"></div><div class="in">
+    <div class="name display"${name.length > 15 ? ' style="font-size:46px"' : ""}>${name}</div>
+    <div class="pair">${screen(W + "animated/" + id + ".jpg")}${screen(W + "theme/" + id + ".jpg")}</div>
+  </div></section>`);
+
+  slides.push(`<section class="slide"><div class="snow"></div><div class="in">${brand}
+    <div style="flex:1;display:flex;flex-direction:column;justify-content:center;align-items:center">
+      <h1 class="display" style="font-size:64px">Which one<br><em>is yours?</em></h1>
+      <div style="margin-top:34px"><span class="btn">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 19h16"/></svg>
+        Download for Mac</span></div>
+      <div class="bio">
+        <svg width="34" height="34" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20V5m0 0l-6 6m6-6l6 6"/></svg>
+        <b>Link in bio</b>
+        <span class="small">Free download · macOS 14 or later</span>
+      </div>
+    </div>
+    <div style="position:relative;height:96px">
+      <img src="../../Sources/Resources/Sprites/npcs_props/man_shovel_0.png" style="position:absolute;left:150px;bottom:0;height:96px">
+      <img src="../../Sources/Resources/Sprites/xmas/gift_red.png" style="position:absolute;left:246px;bottom:2px;height:50px">
+      <img src="../../Sources/Resources/Sprites/npcs_props/woman_shovel_0.png" style="position:absolute;left:304px;bottom:0;height:96px">
+    </div>
+  </div></section>`);
+
+  // ?s=N shows only slide N (for the renderer); without it every slide is shown, one under another.
+  const n = Number(new URLSearchParams(location.search).get("s"));
+  document.getElementById("deck").innerHTML = n ? slides[n - 1] : slides.join("");
+  if (n) document.body.classList.add("solo");
+  document.querySelectorAll(".slide").forEach((slide, k) => { // soft static snow (seeded, the same every time)
+    let seed = 23 + (n || k + 1) * 89; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    const box = slide.querySelector(".snow");
+    for (let j = 0; j < 70; j++) {
+      const i = document.createElement("i"), s = 1.5 + rnd() * 3.5;
+      i.style.cssText = `left:${rnd() * 540}px;top:${rnd() * 720}px;width:${s}px;height:${s}px;opacity:${0.25 + rnd() * 0.55}`;
+      box.appendChild(i);
+    }
+  });
+</script>
+</body>
+</html>
