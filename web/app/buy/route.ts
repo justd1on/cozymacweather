@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
+import { isActivePartner } from "../partners/active";
 
 // The app's "Unlock" buttons and the pricing section land here: on to Polar's checkout.
 // Both checkout links have the 50% first-month discount preset in Polar and send buyers to
@@ -20,7 +21,8 @@ export async function GET(request: Request) {
   // the subscription, and /partners counts them.
   const fromLink = params.get("ref")?.toLowerCase();
   const ref = fromLink && /^[a-z0-9_-]{1,32}$/.test(fromLink) ? fromLink : (await cookies()).get("cmw_ref")?.value;
-  if (ref) {
+  // Only credit a partner who's still on the books — a removed partner's old links and cookies stop earning.
+  if (ref && (await isActivePartner(ref))) {
     url.searchParams.set("reference_id", ref);
     url.searchParams.set("utm_source", ref);
     url.searchParams.set("utm_medium", "affiliate");

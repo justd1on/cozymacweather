@@ -19,6 +19,9 @@ export default async function PartnerPage({ params, searchParams }: { params: Pr
     sales().catch((e) => { error = "Sales can't be loaded right now. Please try again later."; console.error(e); return null; }),
     ledger().catch((e) => { error = "Payouts can't be loaded right now. Please try again later."; console.error(e); return null; }),
   ]);
+  // A removed partner's token stays valid (it's derived from the key), so their page would otherwise live on:
+  // if the ledger loaded and they're no longer on it, this page is gone.
+  if (l && !l.partners.includes(ref)) notFound();
   const s = table ? salesOf(table, ref) : { unlimited: 0, family: 0, active: 0, total: 0, months: {} as Record<string, number> };
   const earned = share(s.total);
   const paid = l ? paidTo(l, ref) : 0;
