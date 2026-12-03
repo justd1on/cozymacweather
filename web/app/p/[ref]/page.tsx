@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { REF, SHARE, affiliateLink, isPartner, ledger, paidTo, sales, salesOf, share, usd } from "../../partners/data";
+import { REF, SHARE, affiliateLink, clicksOf, isPartner, ledger, paidTo, sales, salesOf, share, usd } from "../../partners/data";
 
 // A partner's own page: /p/<ref>?t=<token> (the owner copies the link from /partners). Shows what they have earned,
 // what was already sent to them and how it is counted.
@@ -28,6 +28,7 @@ export default async function PartnerPage({ params, searchParams }: { params: Pr
   const owed = Math.max(0, earned - paid);
   const months = Object.entries(s.months).filter(([m]) => m).sort(([a], [b]) => b.localeCompare(a));
   const payouts = l?.payouts.get(ref) ?? [];
+  const opened = l ? clicksOf(l, ref) : 0;
   const pct = `${Math.round(SHARE * 100)}%`;
 
   return (
@@ -55,7 +56,7 @@ export default async function PartnerPage({ params, searchParams }: { params: Pr
         <p>Your link: <code className="font-bold">{affiliateLink(ref).replace("https://www.", "")}</code>
           <span className="block text-[13px] text-[var(--muted)]">It opens the website; anyone who buys within 60 days counts as your customer.</span></p>
         <p className="mt-2">
-          Customers: <b>{s.unlimited}</b> Unlimited, <b>{s.family}</b> Family Pack · still subscribed: <b>{s.active}</b>
+          Opened your link: <b>{opened}</b> {opened === 1 ? "person" : "people"} · Customers: <b>{s.unlimited}</b> Unlimited, <b>{s.family}</b> Family Pack · still subscribed: <b>{s.active}</b>
         </p>
         {months.length > 0 && (
           <table className="mt-4 w-full text-left text-[14px]">

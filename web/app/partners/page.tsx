@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { addPartner, deletePayout, recordPayout, removePartner } from "./actions";
-import { SHARE, SLOTS, affiliateLink, isAdmin, ledger, paidTo, partnerPage, sales, salesOf, share, usd, type Ledger, type Sales } from "./data";
+import { SHARE, SLOTS, affiliateLink, clicksOf, isAdmin, ledger, paidTo, partnerPage, sales, salesOf, share, usd, type Ledger, type Sales } from "./data";
 
 // Hidden affiliate overview for the owner: /partners?key=<PARTNERS_KEY>. Without the right key it is a 404.
 // A box per partner (what they earned, what was sent, what is still owed, a form to record a payout) and a monthly table.
@@ -54,6 +54,7 @@ function PartnerBox({ ref_, s, l, k, month }: { ref_: string; s: Sales; l: Ledge
         <dt className="text-[var(--muted)]">Already sent</dt><dd className="text-right font-bold">{usd(paid)}</dd>
         <dt className="text-[var(--muted)]">Their sales</dt><dd className="text-right">{usd(s.total)}</dd>
         <dt className="text-[var(--muted)]">Sales {month}</dt><dd className="text-right">{usd(s.months[month] ?? 0)}</dd>
+        <dt className="text-[var(--muted)]">Opened their link</dt><dd className="text-right">{clicksOf(l, ref_)} {clicksOf(l, ref_) === 1 ? "person" : "people"}</dd>
         <dt className="text-[var(--muted)]">Customers</dt><dd className="text-right">{s.unlimited} Unlimited · {s.family} Family</dd>
         <dt className="text-[var(--muted)]">Still subscribed</dt><dd className="text-right">{s.active}</dd>
       </dl>
@@ -93,7 +94,7 @@ export default async function Partners({ searchParams }: { searchParams: Promise
   const month = asked < FIRST_MONTH ? FIRST_MONTH : asked > now ? now : asked;
 
   let table = new Map<string, Sales>();
-  let l: Ledger = { partners: [], payouts: new Map() };
+  let l: Ledger = { partners: [], payouts: new Map(), clicks: new Map() };
   const errors: string[] = [];
   await Promise.all([
     sales().then((t) => { table = t; }, (e) => { errors.push(String(e instanceof Error ? e.message : e)); }),

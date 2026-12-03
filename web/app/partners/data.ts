@@ -94,7 +94,7 @@ export const salesOf = (table: Map<string, Sales>, ref: string) => table.get(ref
 // ---- Partners and payouts (Vercel Blob) ----
 
 export type Payout = { at: number; cents: number; pathname: string };
-export type Ledger = { partners: string[]; payouts: Map<string, Payout[]> };
+export type Ledger = { partners: string[]; payouts: Map<string, Payout[]>; clicks: Map<string, number> };
 
 export async function ledger(): Promise<Ledger> {
   // Vercel connects a store either with BLOB_STORE_ID (OIDC, newer stores) or with BLOB_READ_WRITE_TOKEN.
@@ -109,6 +109,7 @@ export async function ledger(): Promise<Ledger> {
 
   const partners: { ref: string; at: number }[] = [];
   const payouts = new Map<string, Payout[]>();
+  const clicks = new Map<string, number>();
   for (const b of blobs) {
     const p = b.pathname.split("/");
     if (p[1] === "ref" && p[2] && REF.test(p[2])) partners.push({ ref: p[2], at: new Date(b.uploadedAt).getTime() });
@@ -117,8 +118,11 @@ export async function ledger(): Promise<Ledger> {
       const list = payouts.get(p[2]) ?? payouts.set(p[2], []).get(p[2])!;
       list.push({ at: Number(m[1]), cents: Number(m[2]), pathname: b.pathname });
     }
+    // One blob per person who opened partners/click/<ref>/<epoch>, so the count is unique people.
+    if (p[1] === "click" && p[2] && p[3] && REF.test(p[2])) clicks.set(p[2], (clicks.get(p[2]) ?? 0) + 1);
   }
   for (const l of payouts.values()) l.sort((a, b) => b.at - a.at);
-  return { partners: partners.sort((a, b) => a.at - b.at).map((p) => p.ref), payouts };
+  return { partners: partners.sort((a, b) => a.at - b.at).map((p) => p.ref), payouts, clicks };
 }
 export const paidTo = (l: Ledger, ref: string) => (l.payouts.get(ref) ?? []).reduce((sum, p) => sum + p.cents, 0);
+export const clicksOf = (l: Ledger, ref: string) => l.clicks.get(ref) ?? 0;

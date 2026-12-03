@@ -42,12 +42,8 @@ export function middleware(request: NextRequest) {
     const locked = ownerLogin(request);
     if (locked) return locked;
   }
-  const single = /^\/([A-Za-z0-9_-]{1,32})\/?$/.exec(url.pathname)?.[1]?.toLowerCase();
-  if (single && isRef(single)) {
-    const home = url.clone();
-    home.pathname = "/";
-    return remember(NextResponse.redirect(home), single);
-  }
+  // The single-segment affiliate link cozymacweather.com/<ref> is handled by app/[ref]/route.ts (Node runtime, so it
+  // can read/write the Blob store to count visitors — the Blob SDK isn't supported here on the edge).
   const ref = url.searchParams.get("ref")?.toLowerCase();
   if (ref !== undefined) {
     const clean = url.clone();
