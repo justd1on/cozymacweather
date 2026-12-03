@@ -115,11 +115,11 @@ enum Theme: String, CaseIterable, Identifiable {
     }
 
     /// Bundled wallpaper (Resources/Wallpapers, 16:9) set on every display when the theme is chosen: the cartoon
-    /// ("Animated") one, or the painted ("Theme") one. Rain has only its cartoon.
+    /// ("Animated") one, or the painted ("Theme") one.
     func wallpaper(_ style: WallpaperStyle) -> String? {
         switch self {
         case .soon1, .soon2, .soon3: return nil
-        default: return style == .theme && self != .rain ? "theme/\(rawValue).jpg" : "animated/\(rawValue).jpg"
+        default: return style == .theme ? "theme/\(rawValue).jpg" : "animated/\(rawValue).jpg"
         }
     }
 

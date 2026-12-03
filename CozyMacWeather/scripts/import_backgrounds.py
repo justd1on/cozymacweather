@@ -12,7 +12,7 @@ Image.MAX_IMAGE_PIXELS = None
 ROOT = Path(__file__).resolve().parent.parent
 SOURCE = ROOT.parent  # the website folder, where the pictures are dropped
 OUT = ROOT / "Sources/Resources/Wallpapers/theme"
-NAMES = {"christmas": "christmas", "newYear": "silvester", "easter": "easter", "valentine": "valentine",
+NAMES = {"rain": "rain", "christmas": "christmas", "newYear": "silvester", "easter": "easter", "valentine": "valentine",
          "halloween": "halloween", "thanksgiving": "thanksgiving", "stPatrick": "saint-patrick", "summer": "leto"}
 
 
