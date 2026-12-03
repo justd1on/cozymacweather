@@ -33,6 +33,9 @@ final class UpdateChecker {
     }
 
     private static let skippedKey = "skippedUpdateVersion"
+    /// "Later" keeps the automatic offer quiet for a few days (updates come out rarely; no nagging every launch).
+    private static let snoozedKey = "updateSnoozedUntil"
+    private static let snooze: TimeInterval = 4 * 24 * 3600
 
     /// Starts the automatic checks: shortly after launch, then every 24 hours.
     func start() {
@@ -67,6 +70,10 @@ final class UpdateChecker {
         lastResult = "Version \(release.version) is available."
         if !userAsked, UserDefaults.standard.string(forKey: Self.skippedKey) == release.version {
             log("skipped \(release.version)")
+            return
+        }
+        if !userAsked, UserDefaults.standard.double(forKey: Self.snoozedKey) > Date().timeIntervalSince1970 {
+            log("snoozed \(release.version)")
             return
         }
         log("offering \(release.version)")
@@ -104,7 +111,7 @@ final class UpdateChecker {
         case .alertThirdButtonReturn:
             UserDefaults.standard.set(release.version, forKey: Self.skippedKey)
         default:
-            break
+            UserDefaults.standard.set(Date().timeIntervalSince1970 + Self.snooze, forKey: Self.snoozedKey)
         }
     }
 

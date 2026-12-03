@@ -72,12 +72,19 @@ export default function Home() {
       <section id="install" className="relative z-10 mx-auto mt-32 max-w-3xl px-5">
         <h2 className="display text-center text-4xl font-extrabold">Getting started</h2>
         <ol className="card mt-10 space-y-5 p-7 text-[15px] leading-relaxed">
-          <li><b>1.</b> Download and open the file, then drag <b>CozyMacWeather</b> into your <b>Applications</b> folder.</li>
-          <li><b>2.</b> The first time, <b>right-click</b> (or Control-click) the app and choose <b>Open</b>, then <b>Open</b> again. macOS asks
-            this once for apps downloaded from the web. (Or: System Settings → Privacy &amp; Security → <i>Open Anyway</i>.)</li>
+          <li><b>1.</b> Download and double-click <b>CozyMacWeather.zip</b>, then drag <b>CozyMacWeather</b> into your <b>Applications</b> folder.</li>
+          <li><b>2.</b> Open it. The first time, macOS says it can&apos;t check the app — click <b>Done</b>. Then open
+            <b>System Settings → Privacy &amp; Security</b>, scroll down and click <b>Open Anyway</b> next to CozyMacWeather. macOS asks
+            this only once, for apps downloaded from the web.</li>
           <li><b>3.</b> Pick a theme in the Dashboard — and watch your desktop come to life.</li>
         </ol>
-        <div className="mt-8 text-center"><a href="/download" className="btn btn-ghost">Download for Mac</a></div>
+        <div className="mt-8 flex flex-wrap items-center justify-center gap-4">
+          <a href="/download" className="btn btn-ghost">Download for Mac</a>
+          <a href="/CozyMacWeather-Manual.pdf" download className="btn btn-ghost">User Manual (PDF)</a>
+        </div>
+        <p className="mt-4 text-center text-sm text-[var(--muted)]">
+          The manual has everything: every theme, Theme Studio, the easter eggs, Cozy TV, your subscription and troubleshooting.
+        </p>
       </section>
 
       {/* Pricing */}
@@ -135,7 +142,7 @@ export default function Home() {
 
       <footer className="relative z-10 mt-32 border-t border-white/10 px-5 py-10 text-center text-sm text-[var(--muted)]">
         <div className="flex flex-wrap justify-center gap-6">
-          <a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:info@cozymacweather.com">Contact</a>
+          <a href="/CozyMacWeather-Manual.pdf" download>User Manual</a><a href="/terms">Terms</a><a href="/privacy">Privacy</a><a href="mailto:info@cozymacweather.com">Contact</a>
         </div>
         <p className="mt-4">© {new Date().getFullYear()} CozyMacWeather. Payments are handled by Polar, our reseller and Merchant of Record.</p>
       </footer>

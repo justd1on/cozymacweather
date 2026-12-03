@@ -1,0 +1,458 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>CozyMacWeather — User Manual</title>
+<!-- Source of web/public/CozyMacWeather-Manual.pdf. Rebuild: CozyMacWeather/docs/manual/make_pdf.sh -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Gluten:wght@600;800&family=Figtree:ital,wght@0,400;0,600;0,800;1,400&display=swap" rel="stylesheet">
+<style>
+  @page { size: A4; margin: 16mm 16mm 18mm; }
+  @page :first { margin: 0; }
+  :root { --night: #101a3a; --night2: #1b2a5c; --ink: #181628; --lamp: #ffc85a; --berry: #e8484a; --paper: #ffffff; --muted: #5a5870; --line: #e9e0cc; }
+  * { box-sizing: border-box; }
+  html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  body { margin: 0; font-family: Figtree, system-ui, sans-serif; color: var(--ink); font-size: 10.5pt; line-height: 1.5; background: var(--paper); }
+  h1, h2, h3, .display { font-family: Gluten, cursive; letter-spacing: -0.01em; }
+  h1 { font-size: 30pt; margin: 0 0 4mm; line-height: 1.05; }
+  h2 { font-size: 17pt; margin: 8mm 0 2mm; }
+  h3 { font-size: 12.5pt; margin: 5mm 0 1mm; }
+  p { margin: 0 0 2.4mm; }
+  ul, ol { margin: 0 0 3mm; padding-left: 5mm; }
+  li { margin: 0 0 1.2mm; }
+  b { font-weight: 800; }
+  kbd { font-family: Figtree, sans-serif; font-weight: 800; font-size: 9pt; background: #fff; border: 1.5px solid var(--ink); border-bottom-width: 3px; border-radius: 5px; padding: 0 4px; white-space: nowrap; }
+  .ui { font-weight: 800; background: #fff3d1; border-radius: 4px; padding: 0 3px; }
+  .chapter { page-break-before: always; }
+  h1, h2, h3, .kicker { break-after: avoid; page-break-after: avoid; }
+  .head { break-inside: avoid; page-break-inside: avoid; }
+  h2 + p, h3 + p, h3 + ul, h3 + ol, h2 + table { break-before: avoid; }
+  .kicker { font-family: Gluten, cursive; font-size: 10pt; color: var(--berry); text-transform: uppercase; letter-spacing: .08em; margin-bottom: 1mm; }
+  .lead { font-size: 12pt; color: var(--muted); margin-bottom: 5mm; }
+  .box { background: #fff; border: 2px solid var(--ink); border-radius: 12px; box-shadow: 0 3px 0 var(--ink); padding: 4mm 5mm; margin: 4mm 0; page-break-inside: avoid; }
+  .tip { background: #fff3d1; border: 2px solid var(--ink); border-radius: 12px; padding: 3mm 5mm; margin: 4mm 0; page-break-inside: avoid; }
+  .tip::before { content: "Tip  "; font-family: Gluten, cursive; color: var(--berry); }
+  .note::before { content: "Good to know  "; }
+  .shot { width: 100%; border: 2.5px solid var(--ink); border-radius: 10px; box-shadow: 0 4px 0 var(--ink); display: block; margin: 3mm 0 4mm; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+  .theme { display: grid; grid-template-columns: 48mm 1fr; gap: 5mm; align-items: start; margin: 0 0 5mm; page-break-inside: avoid; }
+  .theme img.t { width: 48mm; border: 2px solid var(--ink); border-radius: 8px; box-shadow: 0 3px 0 var(--ink); }
+  .theme h3 { margin-top: 0; }
+  .sprite { float: right; height: 26mm; margin: 0 0 2mm 4mm; }
+  table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; page-break-inside: avoid; }
+  th, td { text-align: left; vertical-align: top; padding: 1.8mm 2mm; border-bottom: 1.5px solid var(--line); }
+  th { font-family: Gluten, cursive; font-weight: 600; font-size: 10.5pt; border-bottom: 2px solid var(--ink); }
+  td:first-child { white-space: nowrap; }
+  .price { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4mm; margin: 4mm 0; }
+  .price .box { margin: 0; }
+  .price .big { font-family: Gluten, cursive; font-size: 20pt; line-height: 1; margin: 1mm 0 2mm; }
+  .egg { display: grid; grid-template-columns: 13mm 1fr; gap: 3mm; align-items: center; margin: 0 0 3mm; page-break-inside: avoid; }
+  .egg img { width: 13mm; height: 13mm; object-fit: contain; }
+  .toc { columns: 2; column-gap: 10mm; padding: 0; list-style: none; }
+  .toc li { margin: 0 0 2mm; font-weight: 600; }
+  .toc span { font-family: Gluten, cursive; color: var(--berry); margin-right: 2mm; }
+
+  /* Cover */
+  .cover { height: 297mm; width: 210mm; position: relative; overflow: hidden; color: #f4f7ff;
+    background: radial-gradient(160mm 90mm at 85% 0%, #3a4fa0 0%, transparent 70%), radial-gradient(140mm 90mm at 0% 30%, #2a2468 0%, transparent 70%),
+      linear-gradient(180deg, var(--night) 0%, var(--night2) 60%, #24346e 100%); padding: 26mm 20mm; }
+  .cover .logo { display: flex; align-items: center; gap: 4mm; font-family: Gluten, cursive; font-size: 16pt; }
+  .cover .logo img { width: 16mm; height: 16mm; }
+  .cover h1 { font-size: 52pt; margin: 22mm 0 4mm; color: #f4f7ff; }
+  .cover h1 span { color: var(--lamp); }
+  .cover .sub { font-size: 14pt; color: #b9c3e6; max-width: 140mm; }
+  .cover .hero { position: absolute; left: 20mm; right: 20mm; bottom: 34mm; border: 3px solid #0b0f22; border-radius: 12px; box-shadow: 0 6mm 14mm rgba(0,0,0,.45); width: 170mm; }
+  .cover .foot { position: absolute; left: 20mm; bottom: 14mm; font-size: 10pt; color: #b9c3e6; }
+  .cover .flake { position: absolute; border-radius: 50%; background: #fff; opacity: .8; }
+</style>
+</head>
+<body>
+
+<!-- ============ COVER ============ -->
+<section class="cover">
+  <div class="flake" style="width:3px;height:3px;left:40mm;top:18mm"></div><div class="flake" style="width:4px;height:4px;left:120mm;top:30mm"></div>
+  <div class="flake" style="width:2px;height:2px;left:170mm;top:60mm"></div><div class="flake" style="width:3px;height:3px;left:90mm;top:80mm"></div>
+  <div class="flake" style="width:2px;height:2px;left:30mm;top:110mm"></div><div class="flake" style="width:4px;height:4px;left:185mm;top:120mm"></div>
+  <div class="logo"><img src="../../../web/public/art/app-AppIcon.png" alt="">CozyMacWeather</div>
+  <h1>Your desktop,<br><span>alive.</span></h1>
+  <p class="sub">The complete user manual: getting started, every theme, Theme Studio, the surprises hidden in the app, Cozy TV, your subscription — and what to do if something isn't right.</p>
+  <img class="hero" src="../../../web/public/shots/christmas-desk.jpg" alt="">
+  <div class="foot">Version 1.0 · December 2026 · cozymacweather.com</div>
+</section>
+
+<!-- ============ CONTENTS ============ -->
+<section class="chapter">
+  <div class="kicker">Inside</div>
+  <h1>Contents</h1>
+  <ol class="toc">
+    <li><span>1</span>Welcome</li>
+    <li><span>2</span>Installing the app</li>
+    <li><span>3</span>The Dashboard</li>
+    <li><span>4</span>The themes</li>
+    <li><span>5</span>Playing with your desktop</li>
+    <li><span>6</span>Theme Studio</li>
+    <li><span>7</span>Presets</li>
+    <li><span>8</span>Easter eggs &amp; surprises</li>
+    <li><span>9</span>Cozy TV</li>
+    <li><span>10</span>Settings</li>
+    <li><span>11</span>Keyboard shortcuts</li>
+    <li><span>12</span>Plans, buying &amp; your license</li>
+    <li><span>13</span>Updates</li>
+    <li><span>14</span>Privacy &amp; performance</li>
+    <li><span>15</span>Troubleshooting</li>
+    <li><span>16</span>Getting help</li>
+  </ol>
+
+  <div class="kicker" style="margin-top:10mm">Chapter 1</div>
+  <h2 style="margin-top:0">Welcome</h2>
+  <img class="sprite" src="../../../web/public/art/npcs_props-man_shovel_0.png" alt="">
+  <p>CozyMacWeather turns your Mac's desktop into a little living world. Snow falls and piles up on top of your windows, widgets and Dock. Tiny people walk about, shovel the snow, pop into their houses and chat when they meet. Santa lands on a roof, Zeus throws lightning at your widgets, a leprechaun jigs along your Dock — and almost everything you see does something when you click it.</p>
+  <p>It all happens <b>around the apps you work in</b>. Clicks go straight through to your windows; only the things you can play with (a person, a toy, a present) take the mouse. You can pause it any time.</p>
+  <p>There are <b>nine themes</b> — Christmas, New Year's Eve, Rain, Easter, Valentine's Day, Halloween, Thanksgiving, St. Patrick's Day and Summer — and in <b>Theme Studio</b> you build your own scene by dragging houses, islands, lights and characters straight onto your desktop.</p>
+  <div class="box">
+    <b>What you need:</b> a Mac with <b>macOS 14 Sonoma or later</b> — Apple silicon or Intel, with one display or several. Rain is free forever; the other themes come with <b>Unlimited</b> or the <b>Family Pack</b> (chapter 12).
+  </div>
+</section>
+
+<!-- ============ INSTALL ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 2</div>
+  <h1>Installing the app</h1>
+  <ol>
+    <li>Go to <b>cozymacweather.com</b> and click <span class="ui">Download for Mac</span>. You get a file called <b>CozyMacWeather.zip</b> in your Downloads folder.</li>
+    <li>Double-click the zip. Next to it appears <b>CozyMacWeather</b> (the app, with the little house icon).</li>
+    <li>Drag <b>CozyMacWeather</b> into your <b>Applications</b> folder (in Finder's sidebar).</li>
+    <li>Double-click it in Applications. The first time, macOS shows a message that it can't check the app for malicious software — this happens with apps downloaded from the web that aren't from the App Store. Click <span class="ui">Done</span> (not Move to Trash).</li>
+    <li>Open <b> → System Settings → Privacy &amp; Security</b>, scroll down to <b>Security</b>: next to “CozyMacWeather was blocked…” click <span class="ui">Open Anyway</span>, then confirm with your password or Touch ID and click <span class="ui">Open Anyway</span> once more.</li>
+    <li>CozyMacWeather starts. From now on it opens normally, like any other app.</li>
+  </ol>
+  <div class="tip">Want it at hand? Drag it from Applications into your Dock. To have it start with your Mac: <b>System Settings → General → Login Items &amp; Extensions</b>, click <b>+</b> under <i>Open at Login</i> and choose CozyMacWeather.</div>
+
+  <h2>The first launch</h2>
+  <p>When the app starts it shows the <b>Dashboard</b> (chapter 3). On the free plan, an offer for Unlimited appears in front of it — click <span class="ui">Continue for free</span> to go on with Rain, or <span class="ui">I have a license key</span> if you've already bought one.</p>
+  <p>A small <b>cloud icon</b> appears in the menu bar at the top of the screen. Clicking it shows or hides the Dashboard. (On a crowded menu bar it can hide behind the camera notch — that's why the Dashboard always greets you at launch, and why <kbd>⌃⌥⌘W</kbd> brings it back any time.)</p>
+
+  <div class="head"><h2>Permissions — what the app may ask for</h2>
+  <table>
+    <tr><th>Permission</th><th>What it's for</th><th>Where to turn it on</th></tr>
+    <tr><td><b>Accessibility</b><br><i>optional, recommended</i></td><td>Minimises your windows when you pick a theme (without it they're only hidden), finds the exact Dock position for snow, and sees your desktop's files and folders (lanterns hang from folders, files can freeze over).</td><td>Dashboard → <span class="ui">⚙ Settings</span> → <span class="ui">Allow Accessibility…</span>, then switch CozyMacWeather on in System Settings → Privacy &amp; Security → Accessibility.</td></tr>
+    <tr><td><b>Screen &amp; System Audio Recording</b><br><i>only for Cozy TV</i></td><td>Films your scene for a Cozy TV video. Nothing is recorded at any other time.</td><td>macOS asks the first time you click <span class="ui">Make it TV</span>. Or System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording.</td></tr>
+  </table>
+  </div>
+  <p>The app also changes your <b>wallpaper</b> to the theme's while a theme is on, and gives you your own back when you turn the theme off or quit (chapter 10).</p>
+</section>
+
+<!-- ============ DASHBOARD ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 3</div>
+  <h1>The Dashboard</h1>
+  <p class="lead">Your home base: pick a theme, open your saved scenes, change settings.</p>
+  <p>Every launch starts <b>without a theme</b> — your desktop looks as usual until you pick one. Click a theme's card and three things happen at once: the theme's wallpaper goes up, its weather starts, and <b>Theme Studio</b> opens so you can set up your scene (chapter 6). Your windows are tidied away (minimised) so you can see the desktop.</p>
+  <h3>Along the top</h3>
+  <ul>
+    <li><span class="ui">🎁 Coupons</span> — appears once you've opened New Year's presents: the coupons you found inside (chapter 8).</li>
+    <li><b>UNLIMITED / FAMILY PACK</b> badge — shown when you've unlocked everything.</li>
+    <li><span class="ui">Cozy TV</span> — opens the folder with your Cozy TV videos. The <b>?</b> next to it explains what Cozy TV is (chapter 9).</li>
+    <li><span class="ui">Turn Off Theme</span> — stops the theme and gives you back your own wallpaper and a plain desktop.</li>
+    <li><span class="ui">⏸ / ▶</span> — pauses or resumes the weather (<kbd>⌃⌥⌘L</kbd>).</li>
+    <li><span class="ui">⚙</span> — Settings (chapter 10).</li>
+  </ul>
+  <h3>Backgrounds</h3>
+  <p>Each theme has two kinds of wallpaper: <b>Animated</b> (the app's own drawn scenery, free) and <b>Theme</b> (a painted, detailed background — included with Unlimited and the Family Pack). Switch between them with the <span class="ui">Backgrounds</span> control.</p>
+  <h3>Tabs</h3>
+  <ul>
+    <li><b>Themes</b> — all nine themes. A lock means the theme needs Unlimited.</li>
+    <li><b>Presets</b> — scenes you saved from Theme Studio (chapter 7).</li>
+  </ul>
+  <div class="tip">Once a theme is running, you don't need the Dashboard to edit it: press <kbd>⌃⌥⌘T</kbd> and Theme Studio opens right on your desktop.</div>
+</section>
+
+<!-- ============ THEMES ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 4</div>
+  <h1>The themes</h1>
+  <p class="lead">Nine little worlds. Each has its own weather, buildings, characters, sounds — and its own surprises.</p>
+
+  <div class="theme"><img class="t" src="../../../web/public/shots/rain-desk.jpg" alt=""><div>
+    <h3>Rain <span style="font-family:Figtree;font-size:9pt;color:var(--berry)">FREE</span></h3>
+    <p>A cosy shower: windows, widgets and the Dock get wet, raindrops run down, thunderstorms roll in and widgets slowly rust (click one to scrub the rust off). Now and then <b>Zeus</b> comes down on his cloud and throws thunderbolts at your widgets, then <b>Poseidon</b> rises on a wave. Umbrellas, puddles, a boat, a snail, street lamps.</p></div></div>
+
+  <div class="theme"><img class="t" src="../../../web/public/shots/christmas-desk.jpg" alt=""><div>
+    <h3>Christmas</h3>
+    <p>Snow that really piles up on top of your windows, widgets and Dock — and slides off when you move a window. People shovel it, you can push it with the pointer or roll it into snowballs and snowmen. A festive frame around the screen, files that freeze over, cottages and log cabins — and <b>Santa</b>, who lands on a roof and climbs down the chimney.</p></div></div>
+
+  <div class="theme"><img class="t" src="../../../web/public/shots/newYear-desk.jpg" alt=""><div>
+    <h3>New Year's Eve</h3>
+    <p>Confetti, party houses, champagne to pop and balloons to burst, fireworks you set off yourself (tie them together with fuses). A countdown to midnight in any time zone you choose — and at midnight a five-minute fireworks show over the whole sky, “Happy New Year!”, and presents with coupons inside.</p></div></div>
+
+  <div class="theme"><img class="t" src="../../../web/public/shots/easter-desk.jpg" alt=""><div>
+    <h3>Easter</h3>
+    <p>Grass and flowers grow on your windows, widgets and Dock. Pastel cottages, painted eggs (click one: it hatches) and the <b>Easter Bunny</b>, who hops past and hides eggs for you to find.</p></div></div>
+
+  <div class="theme"><img class="t" src="../../../web/public/shots/valentine-desk.jpg" alt=""><div>
+    <h3>Valentine's Day</h3>
+    <p><b>Cupid</b> flies by and shoots his arrows: whoever he hits falls in love, goes looking for someone, and when they meet they walk on hand in hand with hearts above them. Roses, chocolates, love letters and a rose garden island.</p></div></div>
+
+  <div class="theme"><img class="t" src="../../../web/public/shots/halloween-desk.jpg" alt=""><div>
+    <h3>Halloween</h3>
+    <p>Bats that scatter from your pointer, a ghost drifting through your windows (click it and it's gone in a puff), the witch flying across the moon, cobwebs in window corners (click to tear them down), jack-o'-lanterns you can light and snuff, a bubbling cauldron and a graveyard island.</p></div></div>
+
+  <div class="theme" style="grid-template-columns:1fr"><div>
+    <h3>Thanksgiving</h3>
+    <p>Autumn leaves drifting gently down over farmhouses and a harvest of pumpkins, apples and hay. Click a leaf pile to kick the leaves up.</p>
+    <h3>St. Patrick's Day</h3>
+    <p>Shamrocks tumbling down (with the odd gold coin), a rainbow across the sky, and a <b>leprechaun</b> jigging along your Dock — catch him with a click for his gold.</p>
+    <h3>Summer</h3>
+    <p>Seagulls gliding over, palms swaying, sandcastles and ice cream. Click the beach ball to kick it, the crab to make it scuttle.</p>
+  </div></div>
+</section>
+
+<!-- ============ PLAYING ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 5</div>
+  <h1>Playing with your desktop</h1>
+  <p class="lead">Most things react to the mouse. Here's what you can do — try clicking everything!</p>
+
+  <h3>The weather</h3>
+  <ul>
+    <li><b>Snow and rain land on things.</b> The tops of your windows, widgets and the Dock catch them. Windows in front hide whatever is behind them, just like real objects.</li>
+    <li><b>Move a window</b> and the snow on it slides and falls off; shake it and it comes off in lumps.</li>
+    <li><b>Sweep the pointer</b> along a drift to push the snow away.</li>
+    <li><b>Snowballs:</b> press into a drift and drag — a snowball grows as you roll it. Fling it and let go. Drop a smaller ball onto a bigger one and they stack: three balls make a <b>snowman</b>.</li>
+    <li><b>Triple-click</b> a snowball, snowman or toy to take it away.</li>
+  </ul>
+  <h3>The people</h3>
+  <ul>
+    <li>They walk along your windows, widgets and Dock, shovel snow, visit their houses (watch them wave from the window) and chat when they meet.</li>
+    <li><b>Pick someone up</b> by dragging them, and drop them anywhere — they'll grumble a bit. They ride along when you move the window they stand on.</li>
+    <li><b>Triple-click</b> a person to take them off the desktop.</li>
+  </ul>
+  <h3>Things you placed</h3>
+  <ul>
+    <li><b>Click</b> anything you put out and it answers: things hop, squash, rock or spin, fireworks go off, champagne pops, balloons burst, eggs hatch, pumpkins light up.</li>
+    <li><b>Triple-click</b> a placed thing to remove it from the theme (whatever stands on it goes with it).</li>
+  </ul>
+  <h3>Frozen files (Christmas)</h3>
+  <p>With <i>Files &amp; folders sometimes freeze</i> on, an icon on your desktop now and then ices over. Click it to crack the ice; click again to shatter it. (Needs Accessibility.)</p>
+  <h3>Full screen &amp; pausing</h3>
+  <p>When an app goes full screen or the screen sleeps, the weather pauses by itself. Press <kbd>⌃⌥⌘L</kbd> to pause or resume it yourself.</p>
+</section>
+
+<!-- ============ THEME STUDIO ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 6</div>
+  <h1>Theme Studio</h1>
+  <p class="lead">Your desktop is the canvas: put houses on your Dock, islands in the sky, lights between your widgets.</p>
+  <p><b>Open it:</b> pick a theme in the Dashboard, or press <kbd>⌃⌥⌘T</kbd> while a theme is running. A palette appears above the Dock; everything you do shows live on the real desktop.</p>
+
+  <h3>The palette</h3>
+  <ul>
+    <li><b>Left:</b> categories — Buildings, the theme's own things (Christmas, Party, Fireworks, Rainy Day, Spooky, Love, Easter, Luck, Beach, Harvest, Storm), Nature, Decor, People and Sky.</li>
+    <li><b>Middle:</b> the things in that category.</li>
+    <li><b>Top:</b> the theme's name, a hint line telling you what to do next, and the buttons:
+      <span class="ui">⚙ sliders</span> (the theme's settings), <span class="ui">Save as Preset…</span>, the theme's surprise button (e.g. <span class="ui">Storm</span>, <span class="ui">Cupid</span>, <span class="ui">Egg Hunt</span>), <span class="ui">Make it TV</span>, <span class="ui">Dashboard</span>, <span class="ui">Cancel</span> and <span class="ui">Save</span>.</li>
+  </ul>
+
+  <h3>Placing things</h3>
+  <ul>
+    <li><b>Drag</b> a thing from the palette onto the desktop — or <b>click</b> it, then click where it goes.</li>
+    <li>It lands on the surface under the pointer: the Dock, the top of a window or widget, an island, or the bottom of the screen. Put it in the air and it stays there (people fall to whatever is below when you finish).</li>
+    <li><kbd>⇧</kbd>-click to place several of the same thing; <kbd>Esc</kbd> to stop.</li>
+    <li><b>Move:</b> drag a placed thing. <b>Resize:</b> scroll over it. <b>Remove:</b> select it and press <kbd>Delete</kbd>, click <span class="ui">Remove</span>, or triple-click it.</li>
+    <li><b>Flying islands</b> (Sky) float wherever you put them, bob gently, and you can build on top of them.</li>
+  </ul>
+
+  <h3>Strings: lights, bunting, washing lines, fuses</h3>
+  <ol>
+    <li>Pick Christmas Lights (or Party Lights, Bunting, a washing line, hearts…).</li>
+    <li>Click where the string starts — a widget, window, folder, the Dock or the screen's edge.</li>
+    <li>Click where it ends. It hangs with a natural sag and moves with what it's tied to. <kbd>⇧</kbd>-click to carry on stringing from that end; <kbd>Esc</kbd> to stop.</li>
+  </ol>
+  <p><b>Fuses</b> (New Year's Eve) work the same way but between two fireworks: light one and the spark runs along the fuse and sets off the next.</p>
+
+  <h3>Hanging lanterns (and Halloween's spider)</h3>
+  <p>They hang from a <b>folder</b> on your desktop when one is near the pointer; otherwise from the <b>bottom edge of the widget or window</b> above the pointer; otherwise from the <b>top of the screen</b>. A label shows where it will hang. They swing in the wind and when you move what they hang from.</p>
+
+  <h3>The theme's settings (⚙)</h3>
+  <p>Weather <b>intensity</b> and <b>wind</b>, plus the theme's own switches, for example:</p>
+  <ul>
+    <li><b>Christmas:</b> snow in front of or behind open windows · snow piles up · drifts slowly melt · Christmas frame · files &amp; folders freeze.</li>
+    <li><b>Rain:</b> windows get wet · thunderstorms · widgets rust.</li>
+    <li><b>New Year's Eve:</b> the time zone of your midnight.</li>
+    <li><b>Halloween:</b> bats · the witch and ghosts · cobwebs. <b>Valentine's:</b> Cupid. <b>Easter:</b> grass &amp; flowers · egg hunts. <b>St. Patrick's:</b> rainbows &amp; the leprechaun. <b>Summer:</b> seagulls.</li>
+    <li><b>Screen:</b> dress the menu bar &amp; Dock when a window fills the screen. <b>Sound:</b> effects, music and volume.</li>
+  </ul>
+
+  <h3>Finishing</h3>
+  <ul>
+    <li><span class="ui">Save</span> (<kbd>⌘S</kbd> or <kbd>⌃S</kbd>) — keeps your scene and closes the studio. The theme keeps playing with your scene.</li>
+    <li><span class="ui">Cancel</span> — throws away the changes since you opened it.</li>
+    <li><span class="ui">Dashboard</span> — saves and takes you back to the Dashboard.</li>
+  </ul>
+</section>
+
+<!-- ============ PRESETS ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 7</div>
+  <h1>Presets</h1>
+  <p>Built a scene you love? In Theme Studio click <span class="ui">Save as Preset…</span>, give it a name and it's kept — with a picture — in the Dashboard under <b>Presets</b>. Click a preset to put that scene back on the desktop and continue editing it. Right-click a preset to <b>rename</b> or <b>delete</b> it.</p>
+  <div class="tip">Make several presets for the same theme — a quiet one for work, a busy one for the evening — and switch between them in a click.</div>
+
+  <!-- ============ EASTER EGGS ============ -->
+  <div class="kicker" style="margin-top:12mm">Chapter 8</div>
+  <h1>Easter eggs &amp; surprises</h1>
+  <p class="lead">Things that happen on their own now and then — and a few secrets. (Spoilers ahead!)</p>
+  <div class="egg"><img src="../../../web/public/art/santa-santa_ready.png" alt=""><div><b>Catch Santa (Christmas).</b> Put at least one house out. Now and then Santa flies in, lands on a roof and climbs down the chimney. <b>Click him while he's on the roof</b> and he tumbles off — and when he lands, he's yours: “EASTER EGG FOUND — Santa is yours!” From then on he no longer flies in; he's in Theme Studio under <b>People</b>, to place wherever you like.</div></div>
+  <div class="egg"><img src="../../../web/public/art/rain-zeus.png" alt=""><div><b>Zeus &amp; Poseidon (Rain).</b> Zeus comes down on his cloud and throws thunderbolts at your widgets; then Poseidon rises on a wave. Can't wait? Click <span class="ui">Storm</span> in Theme Studio.</div></div>
+  <div class="egg"><img src="../../../web/public/art/newyear-rocket.png" alt=""><div><b>Midnight (New Year's Eve).</b> On 31 December, at midnight in the time zone you picked: the countdown, “Happy New Year!”, every firework you put out goes off, a huge show fills the sky — and <b>presents drop</b>. Open them: inside are <b>coupons from our partners</b>, kept in the Dashboard under <span class="ui">🎁 Coupons</span>.</div></div>
+  <div class="egg"><img src="../../../web/public/art/easter-bunny.png" alt=""><div><b>Egg hunt (Easter).</b> The Easter Bunny hops past and hides eggs around your desktop. A counter shows how many you've found — click each egg; sometimes a chick hatches out. Start one now with <span class="ui">Egg Hunt</span>.</div></div>
+  <div class="egg"><img src="../../../web/public/art/valentine-cupid.png" alt=""><div><b>Cupid (Valentine's).</b> He flies by and shoots arrows; whoever he hits falls in love and goes looking for a partner. Click Cupid and he shoots right away.</div></div>
+  <div class="egg"><img src="../../../web/public/art/halloween-witch.png" alt=""><div><b>The witch &amp; the ghost (Halloween).</b> The witch crosses the moon, a ghost drifts through your windows — click the ghost and it vanishes with a spooky laugh. Bats scatter from your pointer.</div></div>
+  <div class="egg"><img src="../../../web/public/art/stpatrick-leprechaun_jig.png" alt=""><div><b>Catch the leprechaun (St. Patrick's).</b> Now and then a rainbow spans the sky and the leprechaun jigs along the Dock. Click him: his gold flies up and he's gone in a puff of green. Watch the falling shamrocks for gold coins too.</div></div>
+  <div class="egg"><img src="../../../web/public/art/summer-ball.png" alt=""><div><b>Summer.</b> A flock of seagulls glides over now and then. Kick the beach ball, scare the crab.</div></div>
+  <div class="egg"><img src="../../../web/public/art/xmas-gift_red.png" alt=""><div><b>Little things everywhere.</b> People wave from their windows, rusty widgets can be scrubbed, frozen files crack, leaf piles fly up, pumpkins light and snuff. If it looks clickable, click it.</div></div>
+  <p>Each theme's surprise can be switched off in its settings (⚙) if you prefer a quiet desktop.</p>
+</section>
+
+<!-- ============ COZY TV ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 9</div>
+  <h1>Cozy TV</h1>
+  <p class="lead">Your scene on the big screen: a 4K video that loops forever, played from a USB flash drive.</p>
+  <h3>Making a video</h3>
+  <ol>
+    <li>Set up your scene in Theme Studio.</li>
+    <li>Click <span class="ui">Make it TV</span>.</li>
+    <li>Choose <span class="ui">With Surprises</span> (the theme's big moment — Zeus, Cupid, Santa, midnight — happens in the video) or <span class="ui">Without Surprises</span> (just the calm scene).</li>
+    <li>The first time, macOS asks for <b>Screen &amp; System Audio Recording</b>. Allow it, reopen the app if macOS asks you to, and click Make it TV again.</li>
+    <li>The scene is filmed for about two minutes, then made into a seamless loop — about three minutes in all. A small window shows the progress; <span class="ui">Cancel</span> stops it.</li>
+    <li>“<b>Theme is ready to make your TV cozy</b>” — click <span class="ui">Open Videos Folder</span> to see it, or <span class="ui">Continue Editing</span> to go back to Theme Studio.</li>
+  </ol>
+  <div class="box">
+    <b>Only the scene is filmed:</b> the wallpaper, your desktop widgets and everything the app draws. Your windows, the Dock, the menu bar and the pointer are never in the video. Things standing on a window or the Dock float in the air in the video, since those aren't filmed.
+  </div>
+  <h3>Playing it on your TV</h3>
+  <ol>
+    <li>Your videos are in <b>Movies › Cozy TV</b> — or click <span class="ui">Cozy TV</span> in the Dashboard.</li>
+    <li>Copy the video (an <b>.mp4</b> file, about 1.8 GB, ten minutes long) onto a <b>USB flash drive</b>.</li>
+    <li>Plug the drive into your TV, open its media player (often called <i>USB</i>, <i>Media</i> or <i>Videos</i>) and play the file. Turn on <b>repeat</b> and it runs all evening — the loop has no visible seam.</li>
+  </ol>
+  <div class="tip note">The video is H.264 4K (3840×2160) with sound — what nearly every TV plays. Each file stays under 4 GB, so it fits any flash drive, including ones formatted as FAT32. A video can't show your TV's clock; many TVs can show the time on top of anything that plays (look in your TV's quick menu).</div>
+</section>
+
+<!-- ============ SETTINGS ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 10</div>
+  <h1>Settings</h1>
+  <p>Dashboard → <span class="ui">⚙</span>, or <kbd>⌘,</kbd>.</p>
+  <table>
+    <tr><th>Section</th><th>What's there</th></tr>
+    <tr><td><b>Overlay</b></td><td><b>Snow falls</b> in front of or behind open windows · <b>Max performance</b> (60/120 FPS on ProMotion displays; uses more battery) · Christmas bars behind the menu bar &amp; Dock when a window fills the screen.</td></tr>
+    <tr><td><b>Sound</b></td><td>Sound effects on/off, music on/off, and the volume.</td></tr>
+    <tr><td><b>Wallpaper</b></td><td><b>Change the wallpaper with the theme</b> (turn off to keep your own wallpaper under every theme) · <span class="ui">Restore</span> puts your own wallpaper back right now.</td></tr>
+    <tr><td><b>Accessibility</b></td><td><span class="ui">Allow Accessibility…</span> — see chapter 2.</td></tr>
+    <tr><td><b>Keyboard shortcuts</b></td><td>The list in chapter 11.</td></tr>
+    <tr><td><b>Updates</b></td><td>Your version and <span class="ui">Check for Updates</span> (chapter 13).</td></tr>
+    <tr><td><b>License</b></td><td>Your plan, a field to paste a license key and <span class="ui">Activate</span>, or <span class="ui">Remove License from This Mac</span> (chapter 12).</td></tr>
+    <tr><td></td><td><span class="ui">Quit CozyMacWeather</span> — stops the app and gives you your wallpaper back.</td></tr>
+  </table>
+</section>
+
+<section class="chapter">
+  <div class="kicker">Chapter 11</div>
+  <h1>Keyboard shortcuts</h1>
+  <p style="font-size:9.5pt;color:var(--muted)">⌃ Control · ⌥ Option · ⌘ Command · ⇧ Shift</p>
+  <table>
+    <tr><th>Keys</th><th>What it does</th></tr>
+    <tr><td><kbd>⌃⌥⌘W</kbd></td><td>Show or hide CozyMacWeather (the Dashboard) — works from any app</td></tr>
+    <tr><td><kbd>⌃⌥⌘L</kbd></td><td>Pause or resume the weather — from any app</td></tr>
+    <tr><td><kbd>⌃⌥⌘T</kbd></td><td>Open Theme Studio for the theme that's on (no theme: the Dashboard) — from any app</td></tr>
+    <tr><td><kbd>⌘S</kbd> or <kbd>⌃S</kbd></td><td>Save in Theme Studio</td></tr>
+    <tr><td><kbd>⇧</kbd>-click</td><td>Theme Studio: place more of the same thing / keep stringing lights</td></tr>
+    <tr><td><kbd>Esc</kbd></td><td>Theme Studio: stop placing</td></tr>
+    <tr><td><kbd>Delete</kbd></td><td>Theme Studio: remove the selected thing</td></tr>
+    <tr><td><kbd>⌘,</kbd></td><td>Settings</td></tr>
+    <tr><td><kbd>⌘Q</kbd></td><td>Quit (when CozyMacWeather is the active app)</td></tr>
+  </table>
+</section>
+
+<!-- ============ PLANS ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 12</div>
+  <h1>Plans, buying &amp; your license</h1>
+  <div class="price">
+    <div class="box"><b>Free</b><div class="big">$0</div>The Rain theme with everything in it, Theme Studio, presets and Cozy TV for Rain. Free forever.</div>
+    <div class="box"><b>Unlimited</b><div class="big">$5</div>for the first month, then <b>$10/month</b>. All nine themes and every new one, the painted Theme backgrounds. For your own Macs. Cancel anytime.</div>
+    <div class="box"><b>Family Pack</b><div class="big">$10</div>for the first month, then <b>$20/month</b>. Everything in Unlimited, with <b>one key for up to 5 Macs</b> — share it with family and friends.</div>
+  </div>
+  <h3>Buying</h3>
+  <ol>
+    <li>In the app: click a locked theme, or the offer at launch, and choose <span class="ui">Unlock Unlimited</span> or <span class="ui">Get the Family Pack</span>. Or on the website: the buttons under <b>Pricing</b>.</li>
+    <li>Pay on the secure checkout page. Payments are handled by <b>Polar</b>, our reseller (Merchant of Record), which also takes care of taxes and invoices.</li>
+    <li>Your <b>license key</b> arrives in the receipt email from Polar (it's also in your Polar customer portal).</li>
+  </ol>
+  <h3>Activating your key</h3>
+  <ol>
+    <li>Copy the key from the email.</li>
+    <li>In the app: Dashboard → <span class="ui">⚙</span> → <b>License</b> → paste it into the field → <span class="ui">Activate</span>. (Or click <span class="ui">I have a license key</span> in the offer.)</li>
+    <li>The badge changes to <b>UNLIMITED</b> or <b>FAMILY PACK</b> — every theme is open.</li>
+  </ol>
+  <p><b>Family Pack:</b> enter the same key on each Mac (up to 5). If all 5 places are taken, the app tells you; free one up on a Mac you no longer use.</p>
+  <h3>A new Mac?</h3>
+  <p>On the old Mac: Settings → License → <span class="ui">Remove License from This Mac</span>. Then activate the key on the new one. (Old Mac gone already? Free it up in the Polar customer portal.)</p>
+  <h3>Cancelling</h3>
+  <p>Open the link in your receipt email, or go to <b>polar.sh/cozymacweather/portal</b> and sign in with your email. Choose your subscription → <b>Cancel</b>. You keep everything until the end of the month you've paid for; then the app goes back to the free Rain theme — your scenes stay saved. Payments are not refunded except where the law requires it (see the Terms on the website).</p>
+</section>
+
+<!-- ============ UPDATES / PRIVACY ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 13</div>
+  <h1>Updates</h1>
+  <p>We release new versions now and then — with new things, not every few days. The app checks for a newer version by itself (and you can check any time: Settings → <span class="ui">Check for Updates</span>). When one is out it asks you: <span class="ui">Download</span>, <span class="ui">Later</span> or <span class="ui">Skip This Version</span>.</p>
+  <ol>
+    <li>Click <span class="ui">Download</span> — the new zip lands in Downloads.</li>
+    <li>Quit CozyMacWeather, unzip the download and drag the new CozyMacWeather into Applications. Choose <span class="ui">Replace</span>.</li>
+    <li>Open it. Your themes, scenes, presets and license are all still there.</li>
+  </ol>
+  <div class="tip note">After an update, macOS may ask once more to open the app (Open Anyway, chapter 2), and you may need to switch Accessibility or Screen Recording off and on again in System Settings.</div>
+
+  <div class="kicker" style="margin-top:10mm">Chapter 14</div>
+  <h1>Privacy &amp; performance</h1>
+  <ul>
+    <li><b>Nothing about you leaves your Mac.</b> The app doesn't collect or send your data. It goes online only to check your license and to look for updates.</li>
+    <li><b>Accessibility</b> is used only to read where windows, the Dock and desktop icons are. <b>Screen Recording</b> is used only while you make a Cozy TV video, and only the scene is filmed.</li>
+    <li><b>Light on your Mac.</b> The weather is drawn on the graphics chip with Metal. It pauses when nothing can be seen (a full-screen app, the screen asleep) and drops to a lower frame rate in Low Power Mode.</li>
+    <li><b>Clicks go through.</b> Only things you can play with take the mouse; everything else goes to the window underneath.</li>
+  </ul>
+</section>
+
+<!-- ============ TROUBLESHOOTING ============ -->
+<section class="chapter">
+  <div class="kicker">Chapter 15</div>
+  <h1>Troubleshooting</h1>
+  <table>
+    <tr><th>If…</th><th>Try this</th></tr>
+    <tr><td><b>macOS won't open the app</b></td><td>System Settings → Privacy &amp; Security → <span class="ui">Open Anyway</span> (chapter 2). Make sure you opened the app from Applications, not from inside the zip.</td></tr>
+    <tr><td><b>I can't find the app window</b></td><td>Press <kbd>⌃⌥⌘W</kbd>, or click the cloud icon in the menu bar (it may hide behind the camera notch — quit a few menu bar apps or make the window narrower).</td></tr>
+    <tr><td><b>Nothing is happening on the desktop</b></td><td>Pick a theme in the Dashboard — nothing plays until a theme is chosen. Check it isn't paused (<kbd>⌃⌥⌘L</kbd>) and that no app is full screen.</td></tr>
+    <tr><td><b>Snow doesn't land exactly on the Dock</b></td><td>Allow Accessibility (Settings → Allow Accessibility…). Without it the Dock's position is estimated.</td></tr>
+    <tr><td><b>My windows were hidden, not minimised</b></td><td>That's what happens without Accessibility. Click the app in the Dock to bring its windows back, or allow Accessibility.</td></tr>
+    <tr><td><b>My own wallpaper didn't come back</b></td><td>Settings → Wallpaper → <span class="ui">Restore</span>. To never change it, turn off <i>Change the wallpaper with the theme</i>.</td></tr>
+    <tr><td><b>A hanging lantern won't stay</b></td><td>It hangs from a folder, the bottom of a widget or window, or the top of the screen — watch the label while you place it (chapter 6).</td></tr>
+    <tr><td><b>Make it TV says it needs permission</b></td><td>System Settings → Privacy &amp; Security → Screen &amp; System Audio Recording → switch on CozyMacWeather, reopen the app, try again.</td></tr>
+    <tr><td><b>My TV won't play the video</b></td><td>Check the drive is plugged into the TV's USB port for media (not service), and that the TV plays 4K. Some older Full HD TVs can't play 4K files.</td></tr>
+    <tr><td><b>“This key is already used on N Macs”</b></td><td>Remove the license on a Mac you don't use (Settings → License), or free it up in the Polar customer portal.</td></tr>
+    <tr><td><b>The license won't activate</b></td><td>Check you're online and pasted the whole key (no spaces). Still stuck? Write to us.</td></tr>
+    <tr><td><b>It uses more battery than I'd like</b></td><td>Turn off <i>Max performance</i>, lower the weather intensity in the theme's settings, or pause it (<kbd>⌃⌥⌘L</kbd>).</td></tr>
+  </table>
+
+  <div class="head" style="margin-top:10mm"><div class="kicker">Chapter 16</div>
+  <h1>Getting help</h1>
+  <img class="sprite" src="../../../web/public/art/world-house.png" alt="">
+  <p>Something not working, an idea for a theme, or a question about your subscription? Write to <b>info@cozymacweather.com</b> — tell us your Mac model, your macOS version and what happened, and add a screenshot if you can.</p></div>
+  <p>Website: <b>cozymacweather.com</b> · Terms and privacy: on the website, at the bottom of the page.</p>
+  <p style="margin-top:8mm;font-family:Gluten,cursive;font-size:16pt">Enjoy your cozy desktop!</p>
+</section>
+
+</body>
+</html>
