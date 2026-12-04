@@ -64,9 +64,11 @@ final class CharacterWindow: ClickThroughWindow {
     /// A window fills this display: hide the world (and the walking characters and glass) so only the Dock group
     /// and the frame remain. Objects standing on the Dock stay because they live in the Dock group.
     func setScreenFilled(_ on: Bool) {
+        let back = !on && actors.isHidden // the window just went
         world.screenFilled = on
         actors.isHidden = on
         glassLayer.isHidden = on
+        if back { [actors, glassLayer].forEach(WorldRenderer.fadeIn) } // people and glass come back gently too
     }
 
     /// Houses of the world on this display, with Blender's chimney / ridge / door points in display coordinates.

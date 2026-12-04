@@ -741,8 +741,25 @@ final class WorldRenderer {
     private var masksGeneration = -1
     /// A window fills this display: only the Dock group (and the separate frame) should remain — the rest of the
     /// world is hidden, so nothing lingers in the gap below or beside the window.
-    var screenFilled = false { didSet { if screenFilled != oldValue { masksGeneration = -1 } } }
+    var screenFilled = false {
+        didSet {
+            guard screenFilled != oldValue else { return }
+            masksGeneration = -1
+            if !screenFilled { fadeBackIn = true } // the window went: the world comes back gently, with the backdrop
+        }
+    }
+    private var fadeBackIn = false
     private let screen: NSScreen
+
+    /// Back after a window filled the screen: fades in as long as the full-screen backdrop takes to melt away.
+    static func fadeIn(_ layer: CALayer) {
+        let fade = CABasicAnimation(keyPath: "opacity")
+        fade.fromValue = 0
+        fade.toValue = 1
+        fade.duration = 0.5
+        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(fade, forKey: "fadeBackIn")
+    }
 
     init(screen: NSScreen, size: CGSize) {
         self.screen = screen
@@ -869,6 +886,10 @@ final class WorldRenderer {
             guard let index = windows.firstIndex(where: { $0.id == id }) else { group.isHidden = true; continue }
             group.isHidden = screenFilled
             group.mask = mask(excluding: windows[..<index].map(\.frame))
+        }
+        if fadeBackIn {
+            fadeBackIn = false
+            for layer in [back, sky] + Array(windowGroups.values) where !layer.isHidden { WorldRenderer.fadeIn(layer) }
         }
         for (id, group) in windowGroups where !windows.contains(where: { $0.id == id }) && group.sublayers?.isEmpty ?? true {
             group.removeFromSuperlayer(); windowGroups[id] = nil

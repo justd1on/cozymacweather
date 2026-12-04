@@ -65,6 +65,7 @@ private final class Backdrop: NSPanel {
         rim.fillColor = CGColor(srgbRed: 0.99, green: 0.82, blue: 0.34, alpha: 1)
         rim.strokeColor = CGColor(srgbRed: 0.72, green: 0.50, blue: 0.12, alpha: 1)
         rim.lineWidth = 1
+        rim.fillRule = .evenOdd
         rim.opacity = 0
         view.layer?.addSublayer(rim)
         contentView = view
@@ -92,7 +93,11 @@ private final class Backdrop: NSPanel {
         let outset: CGFloat = 4 // a little bigger than the window: this much gold shows round it
         let r = local.insetBy(dx: -outset, dy: -outset)
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        rim.path = CGPath(roundedRect: r, cornerWidth: 12 + outset, cornerHeight: 12 + outset, transform: nil)
+        // A ring, not a slab: when the window goes (closed, minimised) only red shows where it was, never a gold sheet.
+        let ring = CGMutablePath()
+        ring.addPath(CGPath(roundedRect: r, cornerWidth: 12 + outset, cornerHeight: 12 + outset, transform: nil))
+        ring.addPath(CGPath(roundedRect: local, cornerWidth: 12, cornerHeight: 12, transform: nil))
+        rim.path = ring
         CATransaction.commit()
         guard !isIn else { return }
         isIn = true
@@ -112,27 +117,35 @@ private final class Backdrop: NSPanel {
         slide(in: false) { [weak self] in if self?.isIn == false { self?.orderOut(nil) } }
     }
 
-    /// The top half comes down from above the screen, the bottom half rolls up from below; then the gold frame
-    /// glows in. Out: the same way back.
+    /// In: the top half comes down from above the screen, the bottom half rolls up from below; then the gold frame
+    /// glows in. Out: the frame goes at once and the red melts away while its halves drift apart a little — the
+    /// desktop shows through smoothly (no hard line opening in the middle).
     private func slide(in coming: Bool, done: (() -> Void)? = nil) {
         let h = screenFrame.height / 2
         CATransaction.begin()
         CATransaction.setCompletionBlock { done?() }
         for (layer, away) in [(topHalf, h), (bottomHalf, -h)] {
-            let out = CATransform3DMakeTranslation(0, away, 0)
+            let out = CATransform3DMakeTranslation(0, coming ? away : away * 0.18, 0)
             let anim = CABasicAnimation(keyPath: "transform")
             anim.fromValue = coming ? out : CATransform3DIdentity
             anim.toValue = coming ? CATransform3DIdentity : out
-            anim.duration = coming ? 0.6 : 0.4
-            anim.timingFunction = CAMediaTimingFunction(name: coming ? .easeOut : .easeIn)
+            anim.duration = coming ? 0.6 : 0.55
+            anim.timingFunction = CAMediaTimingFunction(name: coming ? .easeOut : .easeInEaseOut)
             layer.transform = coming ? CATransform3DIdentity : out
             layer.add(anim, forKey: "slide")
+            let melt = CABasicAnimation(keyPath: "opacity") // in: fully there at once; out: fades
+            melt.fromValue = coming ? 1 : 1
+            melt.toValue = coming ? 1 : 0
+            melt.duration = anim.duration
+            melt.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            layer.opacity = coming ? 1 : 0
+            layer.add(melt, forKey: "melt")
         }
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = coming ? 0 : 1
         fade.toValue = coming ? 1 : 0
         fade.beginTime = CACurrentMediaTime() + (coming ? 0.45 : 0)
-        fade.duration = 0.25
+        fade.duration = coming ? 0.25 : 0.15
         fade.fillMode = .backwards
         rim.opacity = coming ? 1 : 0
         rim.add(fade, forKey: "fade")
