@@ -1,5 +1,6 @@
 import AppKit
 import ScreenCaptureKit
+import Security
 import SwiftUI
 
 /// Cozy TV: Theme Studio's "Make it TV" turns the scene into a 4K video that loops seamlessly, saved in
@@ -75,11 +76,13 @@ final class CozyTV {
             recorder = nil
         }
         // What to film: this display, with only the wallpaper, the desktop widgets and our own full-screen layers.
+        guard Self.mayRecord() else { needPermission(theme); return }
         let content: SCShareableContent
         do {
             content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
         } catch {
-            needPermission(theme)
+            if CGPreflightScreenCaptureAccess() { failed(theme, "Filming couldn't start: \(error.localizedDescription)") }
+            else { needPermission(theme) }
             return
         }
         let screen = NSScreen.main ?? NSScreen.screens[0]
@@ -194,9 +197,42 @@ final class CozyTV {
         })
     }
 
+    /// Screen Recording for this very build. macOS ties the permission to the exact build of an app that isn't signed
+    /// with a developer certificate: after an update (or a new developer build) the switch in System Settings still
+    /// shows on, but it belongs to the old build and this one is refused. So once per build, a missing permission
+    /// clears that stale entry and macOS asks afresh, listing this build — the user turns it on once more.
+    private static func mayRecord() -> Bool {
+        if CGPreflightScreenCaptureAccess() { return true }
+        let build = buildStamp(), key = "tvPermissionAskedForBuild"
+        if UserDefaults.standard.string(forKey: key) != build {
+            UserDefaults.standard.set(build, forKey: key)
+            if let id = Bundle.main.bundleIdentifier {
+                let reset = Process()
+                reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+                reset.arguments = ["reset", "ScreenCapture", id] // only our own entry
+                reset.standardOutput = FileHandle.nullDevice; reset.standardError = FileHandle.nullDevice
+                if (try? reset.run()) != nil { reset.waitUntilExit() }
+            }
+            _ = CGRequestScreenCaptureAccess() // macOS's own prompt; this build appears in the list
+        }
+        return false
+    }
+
+    /// What tells this build from the others: its code's signature hash (else its version and date).
+    private static func buildStamp() -> String {
+        var code: SecCode?, info: CFDictionary?
+        if SecCodeCopySelf([], &code) == errSecSuccess, let code,
+           SecCodeCopySigningInformation(unsafeBitCast(code, to: SecStaticCode.self), [], &info) == errSecSuccess,
+           let hash = (info as? [String: Any])?[kSecCodeInfoUnique as String] as? Data {
+            return hash.map { String(format: "%02x", $0) }.joined()
+        }
+        let exe = Bundle.main.executableURL.flatMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }
+        return "\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") ?? "")-\(exe?.timeIntervalSince1970 ?? 0)"
+    }
+
     private func needPermission(_ theme: Theme) {
         show(TVCard(icon: "rectangle.dashed.badge.record", title: "Allow screen recording",
-                    text: "To film your scene, CozyMacWeather needs Screen & System Audio Recording. Turn it on in System Settings, reopen the app if macOS asks you to, then click Make it TV again.") {
+                    text: "To film your scene, \(AppIdentity.name) needs Screen & System Audio Recording. In System Settings, turn it on for \(AppIdentity.name) (after an update it has to be turned on once more, even if it looks on already: switch it off and on), let macOS reopen the app, then click Make it TV again.") {
             HStack {
                 Button("Continue Editing") { self.close(); self.keepEditing(theme) }
                 Spacer()

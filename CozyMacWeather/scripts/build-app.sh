@@ -28,7 +28,10 @@ if [[ "${1:-}" == "--dev" ]]; then
     for d in Sprites Wallpapers Sounds Coupons; do rsync -a --delete "Sources/Resources/$d/" "$APP/Contents/Resources/$d/"; done
     cp Sources/Renderer/Shaders.metal "$APP/Contents/Resources/"
     rm -rf "$APP/Contents/_CodeSignature"
-    codesign --force --options runtime --timestamp=none --sign - "$APP"
+    # Known to macOS by its identifier rather than by this build's hash: permissions such as Screen Recording (Cozy
+    # TV) stay granted from one dev build to the next. Only for this private build — the customers' one keeps the
+    # build hash, which another app can't pretend to have.
+    codesign --force --options runtime --timestamp=none --sign - -r='designated => identifier "com.cozymacweather.app.dev"' "$APP"
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" 2>/dev/null || true
     # Each build is signed anew, and the Dock takes a newly signed app for another one: its "recent apps" gained a
     # CozyMacWeather Dev icon per build. The old ones go (the Dock restarts once); the next launch adds just one.
