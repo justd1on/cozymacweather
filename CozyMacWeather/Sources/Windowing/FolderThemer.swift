@@ -11,7 +11,7 @@ enum FolderThemer {
     private static let worker = FolderWorker()
 
     static func start() {
-        worker.restoreLeftovers()
+        if !AppIdentity.otherRunning { worker.restoreLeftovers() } // (with the other version running they may be its own)
         sync()
         // New folders, renamed ones, the theme switched or paused: it keeps up every few seconds.
         timer = Timer.scheduledTimer(withTimeInterval: 3, repeats: true) { _ in MainActor.assumeIsolated { sync() } }
@@ -81,12 +81,12 @@ final class FolderWorker: @unchecked Sendable {
             NSWorkspace.shared.setIcon(nil, forFile: path, options: [])
             removexattr(path, mark, XATTR_NOFOLLOW)
         }
-        UserDefaults.standard.removeObject(forKey: recordKey)
+        AppIdentity.shared.removeObject(forKey: recordKey)
     }
 
     private static var record: [String] {
-        get { UserDefaults.standard.stringArray(forKey: recordKey) ?? [] }
-        set { UserDefaults.standard.set(newValue, forKey: recordKey) }
+        get { AppIdentity.shared.stringArray(forKey: recordKey) ?? [] }
+        set { AppIdentity.shared.set(newValue, forKey: recordKey) }
     }
 
     /// The folders on the Desktop (not apps or other packages, not hidden ones, not links).

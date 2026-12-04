@@ -28,6 +28,7 @@ enum WallpaperManager {
             try? fm.removeItem(at: target)
             guard (try? fm.copyItem(at: source, to: target)) != nil else { return }
         }
+        appliedHere = true
         for screen in NSScreen.screens {
             // Already showing it: setting it again makes the desktop flash and costs a moment.
             if NSWorkspace.shared.desktopImageURL(for: screen)?.standardizedFileURL == target.standardizedFileURL { continue }
@@ -43,6 +44,14 @@ enum WallpaperManager {
     // MARK: Never leave the theme's wallpaper behind
 
     private static var signalSources: [DispatchSourceSignal] = []
+    /// This run put a theme's wallpaper up. (A theme wallpaper it never set may be the other version's.)
+    private static var appliedHere = false
+
+    /// Ending: the user's wallpaper comes back — unless the theme's up there is the other version's, still running.
+    static func restoreOnExit() {
+        guard WeatherSettings.shared.changesWallpaper, appliedHere || !AppIdentity.otherRunning else { return }
+        restoreOriginal()
+    }
     private static var guardian: Process?
 
     /// However the app ends, the user gets their own wallpaper back:
@@ -56,7 +65,7 @@ enum WallpaperManager {
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
                 MainActor.assumeIsolated {
-                    if WeatherSettings.shared.changesWallpaper { restoreOriginal() }
+                    restoreOnExit()
                     FolderThemer.restoreNow()
                 }
                 exit(0)
@@ -65,6 +74,24 @@ enum WallpaperManager {
             signalSources.append(source)
         }
         startGuardian()
+    }
+
+    /// Tells the other version (customers' ↔ developer's), if it runs, that the user's wallpaper is back: one playing a
+    /// theme puts the theme's up again.
+    static func announceRelease() {
+        DistributedNotificationCenter.default().postNotificationName(AppIdentity.wallpaperReleased, object: Bundle.main.bundleIdentifier,
+                                                                     userInfo: nil, deliverImmediately: true)
+    }
+
+    /// The other version gave the user's wallpaper back: ours goes up again if a theme plays here.
+    static func listenForRelease() {
+        DistributedNotificationCenter.default().addObserver(forName: AppIdentity.wallpaperReleased, object: nil, queue: .main) { note in
+            guard (note.object as? String) != Bundle.main.bundleIdentifier else { return }
+            MainActor.assumeIsolated {
+                let s = WeatherSettings.shared
+                if let theme = s.effectiveTheme, !s.isPaused { apply(theme) }
+            }
+        }
     }
 
     private static func startGuardian() {
@@ -83,7 +110,7 @@ enum WallpaperManager {
     static func runGuardian(watching pid: pid_t) -> Never {
         for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] { signal(sig, SIG_IGN) } // Ctrl+C reaches us too: outlive the app
         while kill(pid, 0) == 0 || errno == EPERM { usleep(500_000) }
-        if NSScreen.screens.contains(where: showsTheme(on:)) { restoreOriginal() }
+        if NSScreen.screens.contains(where: showsTheme(on:)), !AppIdentity.otherRunning { restoreOriginal() } // (else: maybe its)
         FolderWorker.restoreAll() // the Desktop's folders too (Folder Themes)
         exit(0)
     }
@@ -121,7 +148,7 @@ enum WallpaperManager {
     /// (from our backup copy if the user has since moved or deleted the original file). The record is kept: macOS
     /// changes the wallpaper of the current Space only, so another Space may still need it later.
     static func restoreOriginal() {
-        let backups = UserDefaults.standard.dictionary(forKey: backupsKey) as? [String: String] ?? [:]
+        let backups = AppIdentity.shared.dictionary(forKey: backupsKey) as? [String: String] ?? [:]
         for screen in NSScreen.screens where showsTheme(on: screen) {
             let name = screen.localizedName
             // (A picture in a privacy-protected folder is trusted as is: checking it would make macOS ask for access.)
@@ -133,6 +160,7 @@ enum WallpaperManager {
                 .imageScaling: NSImageScaling.scaleProportionallyUpOrDown.rawValue, .allowClipping: true,
             ])
         }
+        announceRelease() // the other version, if it plays a theme, puts its wallpaper back up
     }
 
     /// macOS's own default picture, for when the user's original can't be found.
@@ -144,7 +172,7 @@ enum WallpaperManager {
     private static let backupsKey = "originalWallpaperBackups"
 
     private static var originals: [String: String] {
-        UserDefaults.standard.dictionary(forKey: originalsKey) as? [String: String] ?? [:]
+        AppIdentity.shared.dictionary(forKey: originalsKey) as? [String: String] ?? [:]
     }
 
     /// Remembers the wallpaper the user has now (whenever it isn't a theme's: it may have changed since last time).
@@ -154,7 +182,7 @@ enum WallpaperManager {
         let protected = isPrivacyProtected(current.path)
         if saved[screen.localizedName] == current.path, protected || FileManager.default.fileExists(atPath: current.path) { return }
         saved[screen.localizedName] = current.path
-        UserDefaults.standard.set(saved, forKey: originalsKey)
+        AppIdentity.shared.set(saved, forKey: originalsKey)
 
         // Keep a copy of the user's own picture (Apple's built-in wallpapers stay where they are). Not of one in
         // Downloads, Desktop, Documents, iCloud Drive or on another disk: reading it would make macOS ask the user
@@ -166,9 +194,9 @@ enum WallpaperManager {
         let copy = folder.appendingPathComponent("\(abs(screen.localizedName.hashValue))-\(current.lastPathComponent)")
         try? FileManager.default.removeItem(at: copy)
         if (try? FileManager.default.copyItem(at: current, to: copy)) != nil {
-            var backups = UserDefaults.standard.dictionary(forKey: backupsKey) as? [String: String] ?? [:]
+            var backups = AppIdentity.shared.dictionary(forKey: backupsKey) as? [String: String] ?? [:]
             backups[screen.localizedName] = copy.path
-            UserDefaults.standard.set(backups, forKey: backupsKey)
+            AppIdentity.shared.set(backups, forKey: backupsKey)
         }
     }
 

@@ -3,6 +3,7 @@
 #   scripts/build-app.sh                         # ad-hoc signed, for local testing
 #   SIGN_IDENTITY="Developer ID Application: …" scripts/build-app.sh   # for notarization
 #   scripts/build-app.sh --dev                   # the owner's developer version: build/CozyMacWeather Dev.app
+#                                                # ("CozyMacWeather Dev", its own app: runs next to the customers' one)
 #                                                # (Test Midnight and the other dev tools; never uploaded, no zip)
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -15,7 +16,12 @@ if [[ "${1:-}" == "--dev" ]]; then
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
     cp .build-dev/release/CozyMacWeather "$APP/Contents/MacOS/CozyMacWeather"
     cp Support/Info.plist "$APP/Contents/"
-    /usr/libexec/PlistBuddy -c "Set :CFBundleName CozyMacWeather Dev" "$APP/Contents/Info.plist" 2>/dev/null || true
+    # Its own app, "CozyMacWeather Dev", so it runs next to the customers' version (themes and presets are shared).
+    # License links (cozymacweather://) keep opening the customers' version.
+    PL="$APP/Contents/Info.plist"
+    /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier com.cozymacweather.app.dev" \
+        -c "Set :CFBundleName CozyMacWeather Dev" -c "Set :CFBundleDisplayName CozyMacWeather Dev" \
+        -c "Delete :CFBundleURLTypes" "$PL"
     cp Support/AppIcon.icns "$APP/Contents/Resources/"
     cp -R Sources/Resources/Sprites Sources/Resources/Wallpapers Sources/Resources/Sounds Sources/Resources/Coupons "$APP/Contents/Resources/"
     cp Sources/Renderer/Shaders.metal "$APP/Contents/Resources/"

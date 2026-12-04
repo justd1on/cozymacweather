@@ -44,7 +44,7 @@ struct DashboardView: View {
         VStack(spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("CozyMacWeather").font(.system(size: 26, weight: .bold, design: .rounded))
+                    Text(AppIdentity.name).font(.system(size: 26, weight: .bold, design: .rounded))
                     Text("Choose a theme for your desktop").foregroundStyle(.secondary)
                 }
                 Spacer()

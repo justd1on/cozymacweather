@@ -75,16 +75,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         // The theme's wallpaper is only on the desktop while a theme plays (it is given back on quit). Left over from
         // a crash or a forced quit: the user's own comes back now.
         if let theme = WeatherSettings.shared.effectiveTheme { WallpaperManager.apply(theme) }
-        else if WeatherSettings.shared.changesWallpaper { WallpaperManager.restoreOriginal() }
+        else if WeatherSettings.shared.changesWallpaper, !AppIdentity.otherRunning { WallpaperManager.restoreOriginal() } // (or the other version's)
         // macOS sets wallpapers per Space: a Space visited later may still show the theme's.
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.activeSpaceDidChangeNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated {
                 let s = WeatherSettings.shared
-                if s.changesWallpaper, s.effectiveTheme == nil || s.isPaused { WallpaperManager.restoreOriginal() }
+                if s.changesWallpaper, s.effectiveTheme == nil || s.isPaused, !AppIdentity.otherRunning { WallpaperManager.restoreOriginal() }
             }
         }
         WallpaperManager.prewarmThumbnails()
         WallpaperManager.protectOnExit()
+        WallpaperManager.listenForRelease()
+        if AppIdentity.isDev { NSApp.dockTile.badgeLabel = "DEV" } // two of them in the Dock: tell them apart
         FolderThemer.start() // Folder Themes: the Desktop's folders follow the theme (normal ones back from a crash)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
@@ -94,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
         statusItem.button?.image = AppResource.image("Sprites/app/MenuBarIcon.png", points: 18, template: true)
             ?? NSImage(systemSymbolName: "cloud.snow.fill", accessibilityDescription: nil)
-        statusItem.button?.setAccessibilityLabel("CozyMacWeather")
+        statusItem.button?.setAccessibilityLabel(AppIdentity.name)
         track { [weak self] in
             self?.statusItem.button?.appearsDisabled = WeatherSettings.shared.isPaused // dimmed while paused
         }
@@ -235,7 +237,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
 
     /// Quitting gives the user their own wallpaper back.
     func applicationWillTerminate(_ notification: Notification) {
-        if WeatherSettings.shared.changesWallpaper { WallpaperManager.restoreOriginal() } // (off: we never changed it)
+        WallpaperManager.restoreOnExit() // (the other version, if it plays a theme, then puts its wallpaper back up)
         FolderThemer.restoreNow() // and their normal folders
     }
 
@@ -283,18 +285,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             item.keyEquivalentModifierMask = modifiers
             return item
         }
-        let app = NSMenu(title: "CozyMacWeather")
-        app.addItem(item("About CozyMacWeather", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+        let app = NSMenu(title: AppIdentity.name)
+        app.addItem(item("About \(AppIdentity.name)", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
         app.addItem(.separator())
         let settings = item("Settings…", #selector(openSettings), ",")
         settings.target = self
         app.addItem(settings)
         app.addItem(.separator())
-        app.addItem(item("Hide CozyMacWeather", #selector(NSApplication.hide(_:)), "h"))
+        app.addItem(item("Hide \(AppIdentity.name)", #selector(NSApplication.hide(_:)), "h"))
         app.addItem(item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]))
         app.addItem(item("Show All", #selector(NSApplication.unhideAllApplications(_:))))
         app.addItem(.separator())
-        app.addItem(item("Quit CozyMacWeather", #selector(NSApplication.terminate(_:)), "q"))
+        app.addItem(item("Quit \(AppIdentity.name)", #selector(NSApplication.terminate(_:)), "q"))
 
         let edit = NSMenu(title: "Edit") // so ⌘C / ⌘V work in the license key field
         edit.addItem(item("Undo", Selector(("undo:")), "z"))
@@ -346,7 +348,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                                      onOpenPreset: { [weak self] preset in self?.open(preset) },
                                      onUpgrade: { [weak self] in self?.showUpgrade() })
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "CozyMacWeather"
+            window.title = AppIdentity.name
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
             window.setContentSize(NSSize(width: 1000, height: 700))
             window.contentMinSize = NSSize(width: 620, height: 480)

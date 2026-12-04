@@ -22,3 +22,23 @@ enum AppResource {
         return image
     }
 }
+
+/// Which version this is. The developer version (scripts/build-app.sh --dev) is its own app, "CozyMacWeather Dev"
+/// (com.cozymacweather.app.dev), so it can run next to the customers' version. Both share the themes and presets
+/// (Application Support) and the record of the user's own wallpaper.
+enum AppIdentity {
+    static let customerID = "com.cozymacweather.app"
+    static let devID = "com.cozymacweather.app.dev"
+    static var isDev: Bool { Bundle.main.bundleIdentifier == devID }
+    /// "CozyMacWeather", or "CozyMacWeather Dev".
+    static var name: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "CozyMacWeather" }
+    /// What both versions must agree on (the user's own wallpaper): kept with the customers' version's settings.
+    nonisolated(unsafe) static let shared: UserDefaults =
+        Bundle.main.bundleIdentifier == customerID ? .standard : UserDefaults(suiteName: customerID) ?? .standard
+    /// The other version (customers' ↔ developer's) is running too: leftovers on the desktop may be its own.
+    static var otherRunning: Bool {
+        !NSRunningApplication.runningApplications(withBundleIdentifier: isDev ? customerID : devID).isEmpty
+    }
+    /// Posted by a version that just gave the user their wallpaper back: the other one puts its theme's up again.
+    static let wallpaperReleased = Notification.Name("com.cozymacweather.wallpaperReleased")
+}
