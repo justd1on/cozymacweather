@@ -756,8 +756,10 @@ final class WorldRenderer {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 0
         fade.toValue = 1
-        fade.duration = 0.5
-        fade.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        fade.beginTime = CACurrentMediaTime() + 0.2 // as the curtain parts…
+        fade.duration = 0.55                        // …and done when it's gone
+        fade.fillMode = .backwards
+        fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         layer.add(fade, forKey: "fadeBackIn")
     }
 

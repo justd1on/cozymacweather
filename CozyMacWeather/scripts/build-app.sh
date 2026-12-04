@@ -12,9 +12,11 @@ if [[ "${1:-}" == "--dev" ]]; then
     # Optimized like the release, but with DEBUG on, built apart so it never mixes with the customers' build.
     swift build -c release -Xswiftc -DDEBUG --scratch-path .build-dev
     APP="build/CozyMacWeather Dev.app"
-    rm -rf "$APP"
+    # Updated in place, never deleted and made anew: the Dock knows a kept app by its folder, and a new folder at
+    # the same path showed up as a second Dock icon. The program is swapped in (mv), so a running copy keeps going.
     mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-    cp .build-dev/release/CozyMacWeather "$APP/Contents/MacOS/CozyMacWeather"
+    cp .build-dev/release/CozyMacWeather "$APP/Contents/MacOS/.CozyMacWeather.new"
+    mv -f "$APP/Contents/MacOS/.CozyMacWeather.new" "$APP/Contents/MacOS/CozyMacWeather"
     cp Support/Info.plist "$APP/Contents/"
     # Its own app, "CozyMacWeather Dev", so it runs next to the customers' version (themes and presets are shared).
     # License links (cozymacweather://) keep opening the customers' version.
@@ -23,9 +25,11 @@ if [[ "${1:-}" == "--dev" ]]; then
         -c "Set :CFBundleName CozyMacWeather Dev" -c "Set :CFBundleDisplayName CozyMacWeather Dev" \
         -c "Delete :CFBundleURLTypes" "$PL"
     cp Support/AppIcon.icns "$APP/Contents/Resources/"
-    cp -R Sources/Resources/Sprites Sources/Resources/Wallpapers Sources/Resources/Sounds Sources/Resources/Coupons "$APP/Contents/Resources/"
+    for d in Sprites Wallpapers Sounds Coupons; do rsync -a --delete "Sources/Resources/$d/" "$APP/Contents/Resources/$d/"; done
     cp Sources/Renderer/Shaders.metal "$APP/Contents/Resources/"
+    rm -rf "$APP/Contents/_CodeSignature"
     codesign --force --options runtime --timestamp=none --sign - "$APP"
+    /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" 2>/dev/null || true
     echo "Built $APP (developer version: keep it to yourself, never upload it)"
     exit 0
 fi

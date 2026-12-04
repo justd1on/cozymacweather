@@ -37,6 +37,7 @@ private final class Backdrop: NSPanel {
     private let screenFrame: CGRect
     private var isIn = false
     private var tiled: Theme?
+    private var scale: CGFloat = 2
 
     init(screen: NSScreen) {
         screenFrame = screen.frame
@@ -57,8 +58,24 @@ private final class Backdrop: NSPanel {
         let view = NSView(frame: CGRect(origin: .zero, size: size))
         view.wantsLayer = true
         view.layer?.masksToBounds = true
+        scale = screen.backingScaleFactor
         for (half, y) in [(bottomHalf, CGFloat(0)), (topHalf, size.height / 2)] {
             half.frame = CGRect(x: 0, y: y, width: size.width, height: size.height / 2 + 1)
+            half.contentsScale = scale
+            // Its inner edge, where the two halves meet behind the window: a gold trim, like a curtain's.
+            let seam = half === topHalf ? CGFloat(0) : half.bounds.height - 7
+            let trim = CALayer()
+            trim.frame = CGRect(x: 0, y: seam, width: size.width, height: 7)
+            trim.backgroundColor = CGColor(srgbRed: 0.99, green: 0.82, blue: 0.34, alpha: 1)
+            trim.borderColor = CGColor(srgbRed: 0.72, green: 0.50, blue: 0.12, alpha: 1)
+            trim.borderWidth = 1
+            half.addSublayer(trim)
+            half.shadowColor = CGColor(gray: 0, alpha: 1)
+            half.shadowOpacity = 0.35
+            half.shadowRadius = 12
+            half.shadowOffset = CGSize(width: 0, height: half === topHalf ? -3 : 3)
+            half.shadowPath = CGPath(rect: half.bounds, transform: nil)
+            half.transform = CATransform3DMakeTranslation(0, half === topHalf ? size.height / 2 + 30 : -(size.height / 2 + 30), 0)
             view.layer?.addSublayer(half)
         }
         retile(.christmas)
@@ -79,10 +96,14 @@ private final class Backdrop: NSPanel {
         guard tiled != theme || tiled == nil, let look = (theme ?? .christmas).backdrop ?? Theme.christmas.backdrop else { return }
         tiled = theme
         let base = CGColor(srgbRed: look.base.0, green: look.base.1, blue: look.base.2, alpha: 1)
-        let pattern = Self.tile(icons: look.icons, base: base).map { NSColor(patternImage: $0).cgColor } ?? base
+        // Drawn once into a picture the graphics card just moves: a pattern colour would be redrawn by the CPU on
+        // every frame of the slide, which made it stutter.
+        let picture = Self.tile(icons: look.icons, base: base).flatMap { Self.fill(size: topHalf.bounds.size, scale: scale, tile: $0, base: base) }
         CATransaction.begin(); CATransaction.setDisableActions(true)
-        topHalf.backgroundColor = pattern
-        bottomHalf.backgroundColor = pattern
+        for half in [topHalf, bottomHalf] {
+            half.contents = picture
+            half.backgroundColor = picture == nil ? base : nil
+        }
         CATransaction.commit()
     }
 
@@ -117,39 +138,59 @@ private final class Backdrop: NSPanel {
         slide(in: false) { [weak self] in if self?.isIn == false { self?.orderOut(nil) } }
     }
 
-    /// In: the top half comes down from above the screen, the bottom half rolls up from below; then the gold frame
-    /// glows in. Out: the frame goes at once and the red melts away while its halves drift apart a little — the
-    /// desktop shows through smoothly (no hard line opening in the middle).
+    /// Like a stage curtain. In: the two halves glide together from above and below and settle softly, then the gold
+    /// frame glows up round the window. Out: the frame dims at once and the halves glide apart, all the way off
+    /// the screen, their gold-trimmed edges parting where the window was.
     private func slide(in coming: Bool, done: (() -> Void)? = nil) {
-        let h = screenFrame.height / 2
+        let away = screenFrame.height / 2 + 30 // fully off, shadow included
+        let duration: CFTimeInterval = coming ? 0.7 : 0.75
+        // Quick to start, long soft finish; out: a gentle start, then away.
+        let curve = coming ? CAMediaTimingFunction(controlPoints: 0.16, 0.84, 0.3, 1) : CAMediaTimingFunction(controlPoints: 0.5, 0, 0.2, 1)
         CATransaction.begin()
         CATransaction.setCompletionBlock { done?() }
-        for (layer, away) in [(topHalf, h), (bottomHalf, -h)] {
-            let out = CATransform3DMakeTranslation(0, coming ? away : away * 0.18, 0)
+        for (layer, offset) in [(topHalf, away), (bottomHalf, -away)] {
+            let out = CATransform3DMakeTranslation(0, offset, 0)
+            let from = layer.presentation()?.transform ?? (coming ? out : CATransform3DIdentity) // turns round mid-way smoothly
+            let to = coming ? CATransform3DIdentity : out
+            layer.removeAnimation(forKey: "slide")
             let anim = CABasicAnimation(keyPath: "transform")
-            anim.fromValue = coming ? out : CATransform3DIdentity
-            anim.toValue = coming ? CATransform3DIdentity : out
-            anim.duration = coming ? 0.6 : 0.55
-            anim.timingFunction = CAMediaTimingFunction(name: coming ? .easeOut : .easeInEaseOut)
-            layer.transform = coming ? CATransform3DIdentity : out
+            anim.fromValue = from
+            anim.toValue = to
+            anim.duration = duration
+            anim.timingFunction = curve
+            layer.transform = to
+            layer.opacity = 1
             layer.add(anim, forKey: "slide")
-            let melt = CABasicAnimation(keyPath: "opacity") // in: fully there at once; out: fades
-            melt.fromValue = coming ? 1 : 1
-            melt.toValue = coming ? 1 : 0
-            melt.duration = anim.duration
-            melt.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            layer.opacity = coming ? 1 : 0
-            layer.add(melt, forKey: "melt")
         }
+        rim.removeAnimation(forKey: "fade")
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = coming ? 0 : 1
+        fade.fromValue = rim.presentation()?.opacity ?? (coming ? 0 : 1)
         fade.toValue = coming ? 1 : 0
-        fade.beginTime = CACurrentMediaTime() + (coming ? 0.45 : 0)
-        fade.duration = coming ? 0.25 : 0.15
+        fade.beginTime = CACurrentMediaTime() + (coming ? duration * 0.7 : 0)
+        fade.duration = coming ? 0.3 : 0.18
         fade.fillMode = .backwards
         rim.opacity = coming ? 1 : 0
         rim.add(fade, forKey: "fade")
         CATransaction.commit()
+    }
+
+    /// A picture of `size` points covered with the tile.
+    private static func fill(size: CGSize, scale: CGFloat, tile: NSImage, base: CGColor) -> CGImage? {
+        guard let t = tile.cgImage(forProposedRect: nil, context: nil, hints: nil),
+              let ctx = CGContext(data: nil, width: Int(size.width * scale), height: Int(size.height * scale), bitsPerComponent: 8,
+                                  bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue) else { return nil }
+        ctx.scaleBy(x: scale, y: scale)
+        ctx.setFillColor(base)
+        ctx.fill(CGRect(origin: .zero, size: size))
+        let tw = tile.size.width, th = tile.size.height
+        var y: CGFloat = 0
+        while y < size.height {
+            var x: CGFloat = 0
+            while x < size.width { ctx.draw(t, in: CGRect(x: x, y: y, width: tw, height: th)); x += tw }
+            y += th
+        }
+        return ctx.makeImage()
     }
 
     /// One tile of the pattern: the theme's colour with two staggered rows of its icons and a few light dots.
