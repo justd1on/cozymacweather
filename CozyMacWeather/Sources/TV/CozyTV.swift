@@ -214,23 +214,16 @@ final class CozyTV {
         })
     }
 
-    /// Screen Recording for this very build. macOS ties the permission to the exact build of an app that isn't signed
-    /// with a developer certificate: after an update (or a new developer build) the switch in System Settings still
-    /// shows on, but it belongs to the old build and this one is refused. So once per build, a missing permission
-    /// clears that stale entry and macOS asks afresh, listing this build — the user turns it on once more.
+    /// Screen Recording. Without it, macOS is asked once per build (its prompt, and this build in the list). The
+    /// entry is never removed here: once removed, macOS may not list the app again until the Mac restarts. An app
+    /// signed without a developer certificate has no lasting identity, so after an update the switch can show on
+    /// while it belongs to the old build: the card explains how to give it to this one (− then +).
     private static func mayRecord() -> Bool {
         if CGPreflightScreenCaptureAccess() { return true }
         let build = buildStamp(), key = "tvPermissionAskedForBuild"
         if UserDefaults.standard.string(forKey: key) != build {
             UserDefaults.standard.set(build, forKey: key)
-            if let id = Bundle.main.bundleIdentifier {
-                let reset = Process()
-                reset.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-                reset.arguments = ["reset", "ScreenCapture", id] // only our own entry
-                reset.standardOutput = FileHandle.nullDevice; reset.standardError = FileHandle.nullDevice
-                if (try? reset.run()) != nil { reset.waitUntilExit() }
-            }
-            _ = CGRequestScreenCaptureAccess() // macOS's own prompt; this build appears in the list
+            _ = CGRequestScreenCaptureAccess()
         }
         return false
     }
@@ -249,10 +242,13 @@ final class CozyTV {
 
     private func needPermission(_ theme: Theme) {
         show(TVCard(icon: "rectangle.dashed.badge.record", title: "Allow screen recording",
-                    text: "To film your scene, \(AppIdentity.name) needs Screen & System Audio Recording. In System Settings, turn it on for \(AppIdentity.name) (after an update it has to be turned on once more, even if it looks on already: switch it off and on), let macOS reopen the app, then click Make it TV again.") {
+                    text: "To film your scene, \(AppIdentity.name) needs Screen & System Audio Recording. In System Settings, turn it on for \(AppIdentity.name) and let macOS reopen the app. Already on, or not in the list? Select it and click −, then click +, choose \(AppIdentity.name) (the app you open) and turn it on. Then click Make it TV again.") {
             HStack {
                 Button("Back to Dashboard") { self.close(); self.back(theme) }
                 Spacer()
+                Button("Show App in Finder") { // to drag into the list, or to find with +
+                    NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+                }
                 Button("Open System Settings") {
                     self.close()
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
