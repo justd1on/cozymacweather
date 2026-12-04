@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import ImageIO
 
 /// Theme Studio is the desktop itself: a palette sits above the Dock, and things are placed straight onto the
 /// real windows, Dock, widgets, screen bottom and flying islands. Edits are live; Save keeps them.
@@ -225,6 +226,102 @@ final class WorldEditor {
         return WorldAnchor(kind: surface.anchorKind, key: surface.key, screen: screen.localizedName, x: surface.fraction(of: p.x))
     }
 
+    // MARK: Layers
+
+    /// A row of the Layers strip: something placed, an app window, the Dock (always in front) or the background.
+    struct LayerRow: Identifiable, Equatable {
+        enum Kind: Equatable { case object(UUID), window(CGWindowID), dock, background }
+        let kind: Kind
+        var sprite = ""     // an object: what it is (its picture)
+        var title = ""
+        var detail = ""
+        var locked = false  // stays where it is (the Dock and its things, the background)
+        var id: String {
+            switch kind {
+            case .object(let id): "o\(id.uuidString)"
+            case .window(let id): "w\(id)"
+            case .dock: "dock"
+            case .background: "background"
+            }
+        }
+    }
+
+    /// The display the palette is on: Layers lists what's there.
+    var paletteScreen: NSScreen { palette?.screen ?? NSScreen.main ?? NSScreen.screens[0] }
+
+    /// Things that walk or drive about once the studio closes: wherever they are decides what hides them.
+    private static func roams(_ kind: String) -> Bool {
+        WorldArt.personStyle(kind) != nil || kind == WorldArt.snowplow || kind == WorldArt.santa
+    }
+
+    /// Front to back: the Dock's things, then each window (not one filling the screen) under the things just in
+    /// front of it, then the things behind every window, and last the background.
+    func layerRows() -> [LayerRow] {
+        let screen = paletteScreen
+        guard isEditing, let layout = layouts[screen.localizedName] else { return [] }
+        let titles = Dictionary(WorldItem.items(for: theme).map { ($0.kind, $0.title) }, uniquingKeysWith: { a, _ in a })
+        let order = Dictionary(draft.world.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let entries = (layout.placed.map { ($0.object, $0.layer) } + layout.lights.map { ($0.object, $0.layer) })
+            .filter { !Self.roams($0.0.kind) && order[$0.0.id] != nil }
+            .sorted { order[$0.0.id]! > order[$1.0.id]! } // the front one first
+        var listed = Set<UUID>()
+        func rows(in layer: WorldLayout.Layer, locked: Bool = false) -> [LayerRow] {
+            entries.filter { $0.1 == layer && !listed.contains($0.0.id) }.map { o, _ in
+                listed.insert(o.id)
+                let name = titles[o.kind] ?? (Lights.isString(o.kind) ? "Lights" : o.kind.split(separator: "/").last.map(String.init) ?? o.kind)
+                return LayerRow(kind: .object(o.id), sprite: o.kind, title: name, locked: locked)
+            }
+        }
+        var list: [LayerRow] = []
+        let dock = rows(in: .dock, locked: true)
+        if !dock.isEmpty { list.append(LayerRow(kind: .dock, title: "Dock", detail: "Always in front", locked: true)); list += dock }
+        let visible = screen.visibleFrame
+        for w in WindowTracker.shared.stack where w.frame.intersects(screen.frame) {
+            list += rows(in: .window(w.id))
+            let filling = w.frame.width >= visible.width - 4 && w.frame.height >= visible.height - 4
+            if !filling { list.append(LayerRow(kind: .window(w.id), title: w.owner, detail: w.title)) }
+        }
+        for e in entries where !listed.contains(e.0.id) && e.1 != .back { list += rows(in: e.1) } // a window elsewhere
+        list += rows(in: .back)
+        list.append(LayerRow(kind: .background, title: "Background", detail: "Always at the back", locked: true))
+        return list
+    }
+
+    /// The strip reordered (front first): each thing goes just in front of the window below it in the list (or
+    /// behind every window), and stacks in the list's order.
+    func applyLayers(_ rows: [LayerRow]) {
+        let screen = paletteScreen
+        guard let layout = layouts[screen.localizedName] else { return }
+        var natural: [UUID: WorldLayout.Layer] = [:]
+        for p in layout.placed { natural[p.object.id] = p.natural }
+        for l in layout.lights { natural[l.object.id] = l.natural }
+        var current = WorldLayout.Layer.back
+        var chosen: [UUID: WorldLayout.Layer] = [:]
+        var backToFront: [UUID] = []
+        for row in rows.reversed() {
+            switch row.kind {
+            case .background: current = .back
+            case .window(let id): current = .window(id)
+            case .dock: break
+            case .object(let id) where !row.locked:
+                chosen[id] = current
+                backToFront.append(id)
+            case .object: break
+            }
+        }
+        var world = draft.world
+        for i in world.indices {
+            guard let layer = chosen[world[i].id] else { continue }
+            if world[i].anchor.kind == .island { world[i].layer = nil; continue } // it goes with its island
+            world[i].layer = layer == natural[world[i].id] ? nil : WorldLayout.layerKey(layer)
+        }
+        // The listed things take each other's places in the scene, in their new order.
+        let slots = world.indices.filter { chosen[world[$0].id] != nil }
+        let byID = Dictionary(world.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        for (slot, id) in zip(slots, backToFront) { world[slot] = byID[id]! }
+        if world != draft.world { draft.world = world }
+    }
+
     // MARK: Christmas lights
 
     /// Where a click at `p` ties an end of a string of lights: a file or folder, the top edge of a widget, window,
@@ -294,11 +391,23 @@ final class WorldEditor {
 
     // MARK: Palette
 
-    static let paletteSize = CGSize(width: 990, height: 244)
+    static let paletteSize = CGSize(width: 1080, height: 244)
     #if DEBUG
     /// Dev aid for `--snapshot`: the palette for `debugTheme` without opening the studio.
     var debugTheme: Theme? { get { theme } set { theme = newValue } }
     static var paletteForSnapshot: some View { PaletteView() }
+    static var layersForSnapshot: some View {
+        LayersPanel(sample: [
+            LayerRow(kind: .dock, title: "Dock", detail: "Always in front", locked: true),
+            LayerRow(kind: .object(UUID()), sprite: "xmas/gift_red", title: "Present", locked: true),
+            LayerRow(kind: .object(UUID()), sprite: "npcs_props/tree_0", title: "Tree"),
+            LayerRow(kind: .window(1), title: "Code", detail: "World.swift — cozymacweather.com"),
+            LayerRow(kind: .object(UUID()), sprite: "island", title: "Flying island"),
+            LayerRow(kind: .window(2), title: "Finder", detail: "Downloads"),
+            LayerRow(kind: .object(UUID()), sprite: "house", title: "House"),
+            LayerRow(kind: .background, title: "Background", detail: "Always at the back", locked: true),
+        ])
+    }
     #endif
 
     private func showPalette() {
@@ -576,6 +685,7 @@ private struct PaletteView: View {
         return .buildings
     }()
     @State private var showSettings = false
+    @State private var showLayers = false
     @State private var naming = false
     @State private var nameTaken = false
     @State private var presetName = ""
@@ -623,6 +733,10 @@ private struct PaletteView: View {
                 .overlay(PaletteMover()) // on top, so these always move the palette
                 .help("Drag to move the palette anywhere")
                 Spacer(minLength: 8)
+                Button { showLayers.toggle() } label: { Label("Layers", systemImage: "square.3.layers.3d") }
+                    .fixedSize()
+                    .help("What's in front of what: your things, the open windows and the background — drag to reorder")
+                    .popover(isPresented: $showLayers) { LayersPanel() }
                 Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                     .popover(isPresented: $showSettings) { SettingsPopover().padding(14).frame(width: 300) }
                 Menu { // open another saved scene here (what's on now is saved first)
@@ -725,6 +839,137 @@ private struct PaletteView: View {
         .background(PaletteMover()) // its empty parts (title, hint, background) move it; buttons and things stay clickable
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.15)))
+    }
+}
+
+/// Theme Studio's Layers: a strip of cards, front at the top, like a design app's layers. Things and windows are
+/// dragged up and down; the Dock (always in front) and the background (always at the back) stay put. A window
+/// opened since shows up at the top, in front of everything.
+private struct LayersPanel: View {
+    private var editor: WorldEditor { WorldEditor.shared }
+    @State private var rows: [WorldEditor.LayerRow] = []
+    @State private var picked: String?
+    @State private var wallpaper: NSImage?
+    var sample: [WorldEditor.LayerRow] = [] // dev snapshots: shown when the studio isn't open
+    private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Layers").font(.headline)
+            Text("The top one is in front · drag to reorder").font(.caption).foregroundStyle(.secondary)
+            List(selection: $picked) {
+                ForEach(rows) { row in
+                    LayerCard(row: row, selected: picked == row.id, wallpaper: wallpaper)
+                        .tag(row.id)
+                        .moveDisabled(row.locked)
+                        .listRowSeparator(.hidden)
+                        .listRowInsets(EdgeInsets(top: 3, leading: 0, bottom: 3, trailing: 0))
+                }
+                .onMove(perform: move)
+            }
+            .listStyle(.plain)
+            .scrollContentBackground(.hidden)
+        }
+        .padding(12)
+        .frame(width: 300, height: 480)
+        .onAppear {
+            refresh()
+            wallpaper = NSWorkspace.shared.desktopImageURL(for: editor.paletteScreen).flatMap { Self.thumbnail($0) }
+        }
+        .onReceive(tick) { _ in refresh() } // windows opened, closed or raised; things added or removed
+        .onChange(of: picked) { _, id in
+            if let id, case .object(let object)? = rows.first(where: { $0.id == id })?.kind, editor.selection != object { editor.selection = object }
+        }
+    }
+
+    private func refresh() {
+        let fresh = editor.isEditing ? editor.layerRows() : sample
+        if fresh != rows { rows = fresh }
+        let selected = editor.selection.map { "o\($0.uuidString)" }
+        if let selected, picked != selected, rows.contains(where: { $0.id == selected }) { picked = selected }
+    }
+
+    private func move(from source: IndexSet, to destination: Int) {
+        var moved = rows
+        moved.move(fromOffsets: source, toOffset: destination)
+        // The Dock and its things stay on top, the background at the bottom, whatever was dropped where.
+        let top = moved.filter { $0.locked && $0.kind != .background }, bottom = moved.filter { $0.kind == .background }
+        moved = top + moved.filter { !$0.locked } + bottom
+        rows = moved
+        editor.applyLayers(moved)
+        Sound.play(.pop, volume: 0.4)
+    }
+
+    /// A small copy of the wallpaper (the full picture is 4K).
+    private static func thumbnail(_ url: URL) -> NSImage? {
+        guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
+              let image = CGImageSourceCreateThumbnailAtIndex(source, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                                                                         kCGImageSourceThumbnailMaxPixelSize: 240] as CFDictionary)
+        else { return nil }
+        return NSImage(cgImage: image, size: NSSize(width: image.width, height: image.height))
+    }
+}
+
+/// One card of the Layers strip: a grip of six dots, then the thing's picture (a window: its app; the background:
+/// the wallpaper).
+private struct LayerCard: View {
+    let row: WorldEditor.LayerRow
+    let selected: Bool
+    let wallpaper: NSImage?
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if row.locked {
+                Image(systemName: "lock.fill").font(.caption).foregroundStyle(.tertiary).frame(width: 14)
+            } else {
+                Grid(horizontalSpacing: 4, verticalSpacing: 4) { // six dots, like a design app's grip
+                    ForEach(0..<3, id: \.self) { _ in
+                        GridRow { Circle().frame(width: 4, height: 4); Circle().frame(width: 4, height: 4) }
+                    }
+                }
+                .foregroundStyle(.secondary).frame(width: 14)
+            }
+            picture.frame(width: 64, height: 36)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(row.title).font(.callout.weight(.medium)).lineLimit(1)
+                if !row.detail.isEmpty { Text(row.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 0)
+            if case .window = row.kind {
+                Image(systemName: "macwindow").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 50)
+        .background(RoundedRectangle(cornerRadius: 9).fill(Color.primary.opacity(row.locked ? 0.05 : 0.1)))
+        .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(selected ? Color.accentColor : .clear, lineWidth: 2))
+        .contentShape(RoundedRectangle(cornerRadius: 9))
+    }
+
+    @ViewBuilder private var picture: some View {
+        switch row.kind {
+        case .object:
+            if let art = WorldArt.art(row.sprite) {
+                Image(decorative: art.image, scale: 1).resizable().aspectRatio(contentMode: .fit)
+            } else {
+                Image(systemName: Lights.isString(row.sprite) ? "light.ribbon" : "sparkles").font(.title3).foregroundStyle(.yellow)
+            }
+        case .window:
+            if let app = NSWorkspace.shared.runningApplications.first(where: { $0.localizedName == row.title }), let icon = app.icon {
+                Image(nsImage: icon).resizable().aspectRatio(contentMode: .fit).frame(width: 30, height: 30)
+            } else {
+                Image(systemName: "macwindow").font(.title3)
+            }
+        case .dock:
+            Image(systemName: "dock.rectangle").font(.title3).foregroundStyle(.secondary)
+        case .background:
+            if let wallpaper {
+                Image(nsImage: wallpaper).resizable().aspectRatio(contentMode: .fill).frame(width: 64, height: 36)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+            } else {
+                Image(systemName: "photo").font(.title3).foregroundStyle(.secondary)
+            }
+        }
     }
 }
 

@@ -12,6 +12,8 @@ struct TrackedWindow {
     /// Owning app's name and the window's title (titles may be empty without Screen Recording permission).
     var owner = ""
     var title = ""
+    /// One of our own windows (the Dashboard, settings…): it hides the world like any window, but nothing lands on it.
+    var isOwn = false
 }
 
 /// Shared, throttled cache of on-screen window geometry and the Dock frame.
@@ -22,6 +24,8 @@ final class WindowTracker {
 
     /// Normal app windows front to back, then desktop widgets (which sit behind every window).
     private(set) var windows: [TrackedWindow] = []
+    /// Every app window front to back, our own (the Dashboard…) included, without widgets: what hides the world.
+    private(set) var stack: [TrackedWindow] = []
     private(set) var dockFrame: CGRect?
     private(set) var dockIsExact = false
     /// Bumped on every poll so consumers can cheaply detect fresh data.
@@ -62,9 +66,10 @@ final class WindowTracker {
         let primaryHeight = NSScreen.screens.first?.frame.height ?? 0
         let widgetHost = Self.widgetHostPID()
         let me = ProcessInfo.processInfo.processIdentifier
+        let own = Self.ownWindowIDs()
         let wantsDock = CACurrentMediaTime() - lastDockUpdate > 3 // (a resized Dock is picked up within seconds)
         DispatchQueue.global(qos: .utility).async {
-            let list = Self.readWindows(primaryHeight: primaryHeight, widgetHost: widgetHost, me: me)
+            let list = Self.readWindows(primaryHeight: primaryHeight, widgetHost: widgetHost, me: me, own: own)
             let dock = wantsDock ? Self.accessibilityDockFrame(primaryHeight: primaryHeight) : nil
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { WindowTracker.shared.finishPoll(list, exactDock: dock, refreshedDock: wantsDock) }
@@ -81,9 +86,11 @@ final class WindowTracker {
         let dt = max(now - lastPoll, 0.016)
         lastPoll = now
 
-        let previous = Dictionary(windows.map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
+        let previous = Dictionary((windows + stack).map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
         var moved = false
-        windows = list
+        stack = list.filter { !$0.isWidget }
+        for w in stack where w.isOwn && previous[w.id] != w.frame { moved = true } // the Dashboard dragged: keep up
+        windows = list.filter { !$0.isOwn }
         for i in windows.indices {
             guard let old = previous[windows[i].id] else { continue }
             let frame = windows[i].frame
@@ -114,10 +121,17 @@ final class WindowTracker {
     /// Current windows, read synchronously (Theme Studio's snapshot of the desktop).
     static func fetchWindows() -> [TrackedWindow] {
         readWindows(primaryHeight: NSScreen.screens.first?.frame.height ?? 0, widgetHost: widgetHostPID(),
-                    me: ProcessInfo.processInfo.processIdentifier)
+                    me: ProcessInfo.processInfo.processIdentifier, own: ownWindowIDs()).filter { !$0.isOwn }
     }
 
-    nonisolated static func readWindows(primaryHeight: CGFloat, widgetHost: pid_t?, me: pid_t) -> [TrackedWindow] {
+    /// Our own ordinary windows on screen (the Dashboard, settings, the upgrade offer) — not the overlays, the
+    /// backdrop or Theme Studio's panels, which are all panels.
+    private static func ownWindowIDs() -> Set<CGWindowID> {
+        Set(NSApp.windows.filter { $0.isVisible && !$0.isMiniaturized && $0.level == .normal && !($0 is NSPanel) }
+            .map { CGWindowID($0.windowNumber) })
+    }
+
+    nonisolated static func readWindows(primaryHeight: CGFloat, widgetHost: pid_t?, me: pid_t, own: Set<CGWindowID> = []) -> [TrackedWindow] {
         guard primaryHeight > 0,
               let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] else { return [] }
 
@@ -125,14 +139,15 @@ final class WindowTracker {
         for info in list {
             let layer = info[kCGWindowLayer as String] as? Int ?? 0
             let owner = info[kCGWindowOwnerPID as String] as? pid_t
-            guard owner != me, (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
-                  let id = info[kCGWindowNumber as String] as? CGWindowID,
+            guard (info[kCGWindowAlpha as String] as? Double ?? 1) > 0.1,
+                  let id = info[kCGWindowNumber as String] as? CGWindowID, owner != me || own.contains(id),
                   let bounds = info[kCGWindowBounds as String] as? NSDictionary,
                   let rect = CGRect(dictionaryRepresentation: bounds) else { continue }
             let app = info[kCGWindowOwnerName as String] as? String ?? "", title = info[kCGWindowName as String] as? String ?? ""
             if layer == 0, rect.width >= 80, rect.height >= 40 {
                 // Regular app windows; this skips the menu bar, Dock, wallpaper and our own overlays.
-                windows.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight), owner: app, title: title))
+                windows.append(TrackedWindow(id: id, frame: flip(rect, primaryHeight: primaryHeight), owner: app, title: title,
+                                             isOwn: owner == me))
             } else if layer < 0, owner == widgetHost, rect.width >= 60, rect.height >= 60 {
                 // Desktop widgets live in Notification Center's process, on a layer just above the wallpaper.
                 // The widget's window has a transparent 8 pt margin (its shadow) around the visible card.

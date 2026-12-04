@@ -30,6 +30,17 @@ if [[ "${1:-}" == "--dev" ]]; then
     rm -rf "$APP/Contents/_CodeSignature"
     codesign --force --options runtime --timestamp=none --sign - "$APP"
     /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$APP" 2>/dev/null || true
+    # Each build is signed anew, and the Dock takes a newly signed app for another one: its "recent apps" gained a
+    # CozyMacWeather Dev icon per build. The old ones go (the Dock restarts once); the next launch adds just one.
+    if defaults read com.apple.dock recent-apps 2>/dev/null | grep -q '"com.cozymacweather.app.dev"'; then
+        defaults export com.apple.dock - | python3 -c '
+import plistlib, sys
+d = plistlib.loads(sys.stdin.buffer.read())
+d["recent-apps"] = [a for a in d.get("recent-apps", [])
+                    if a.get("tile-data", {}).get("bundle-identifier") != "com.cozymacweather.app.dev"]
+sys.stdout.buffer.write(plistlib.dumps(d))' | defaults import com.apple.dock -
+        killall Dock 2>/dev/null || true
+    fi
     echo "Built $APP (developer version: keep it to yourself, never upload it)"
     exit 0
 fi

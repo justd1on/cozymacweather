@@ -13,6 +13,10 @@ struct WorldObject: Codable, Identifiable, Equatable {
     var height: Double         // points
     var anchor2: WorldAnchor?  // the other end (a string of lights hangs between `anchor` and this)
     var cord: Double?          // a string of lights: its cord's length (points), fixed when it was hung
+    /// Moved in Theme Studio's Layers: "back" (behind every window) or "<window id>|<app>" (just in front of that
+    /// window, behind the ones in front of it). Nil: where it stands decides. A window that's gone (closed, or
+    /// after a restart) no longer counts, so a newly opened window is always in front of everything.
+    var layer: String?
 }
 
 /// What an object stands on.
@@ -493,6 +497,8 @@ struct WorldLayout {
         var base: CGPoint             // display-local
         var size: CGSize
         let layer: Layer
+        /// Where it would be without a layer set in Layers (what it stands on decides).
+        var natural: Layer
         var frame: CGRect { CGRect(x: base.x - size.width * art.base.x, y: base.y - size.height * art.base.y, width: size.width, height: size.height) }
     }
     /// Which occlusion group an object belongs to.
@@ -507,7 +513,26 @@ struct WorldLayout {
     /// Every file and folder on this display's desktop (lights can be tied to any of them).
     var icons: [(name: String, picture: CGRect)] = []
     /// Strings of lights: where their two ends are now, and the windows that hide them.
-    var lights: [(object: WorldObject, a: CGPoint, b: CGPoint, layer: Layer)] = []
+    var lights: [(object: WorldObject, a: CGPoint, b: CGPoint, layer: Layer, natural: Layer)] = []
+
+    /// The occlusion group set in Layers, if it still applies (never for things on the Dock: always in front).
+    static func chosenLayer(_ object: WorldObject, natural: Layer) -> Layer? {
+        guard let key = object.layer, natural != .dock else { return nil }
+        if key == "back" { return .back }
+        let parts = key.split(separator: "|", maxSplits: 1)
+        guard parts.count == 2, let id = CGWindowID(parts[0]),
+              WindowTracker.shared.stack.contains(where: { $0.id == id && $0.owner == parts[1] }) else { return nil }
+        return .window(id)
+    }
+
+    /// How a layer is kept in a `WorldObject` (nil: none set).
+    static func layerKey(_ layer: Layer) -> String? {
+        switch layer {
+        case .back: return "back"
+        case .window(let id): return WindowTracker.shared.stack.first { $0.id == id }.map { "\(id)|\($0.owner)" }
+        case .dock: return nil
+        }
+    }
 
     /// The top of the usable screen, right under the menu bar (display-local): a lamp hangs from it when it isn't
     /// tied to a folder or under a window.
@@ -572,7 +597,7 @@ struct WorldLayout {
             let size = CGSize(width: object.height * art.aspect, height: object.height)
             let bob = sin(time * 1.1 + Double(abs(object.id.hashValue % 100))) * 3
             let base = CGPoint(x: object.anchor.x * screen.frame.width, y: object.anchor.y * screen.frame.height + bob)
-            let p = Placed(object: object, art: art, base: base, size: size, layer: .back)
+            let p = Placed(object: object, art: art, base: base, size: size, layer: Self.chosenLayer(object, natural: .back) ?? .back, natural: .back)
             placed.append(p)
             if let l = art.anchors["surface_left"], let r = art.anchors["surface_right"] {
                 let f = p.frame
@@ -589,7 +614,7 @@ struct WorldLayout {
             case (.dock, .dock): layer = .dock
             default: layer = .back
             }
-            lights.append((object, a.point, b.point, layer))
+            lights.append((object, a.point, b.point, Self.chosenLayer(object, natural: layer) ?? layer, layer))
         }
         for object in mine where !WorldArt.isIsland(object.kind) && !Lights.isString(object.kind) {
             guard let art = WorldArt.art(object.kind) else { continue }
@@ -617,15 +642,16 @@ struct WorldLayout {
                     base = s.point(at: a.x)
                     if case .window(let w) = s.kind { layer = .window(w.id) }
                 }
-            case .island:
+            case .island: // in the island's layer: it goes wherever the island is put in Layers
                 if let s = surfaces.first(where: { $0.anchorKind == .island && $0.key == a.key }) { base = s.point(at: a.x) }
+                if let island = placed.first(where: { $0.object.id.uuidString == a.key }) { layer = island.layer }
             case .icon: // hangs under its folder; gone with the folder
                 if let f = folders.first(where: { $0.name == a.key }) {
                     let hook = Self.lampHook(f.picture)
                     base = CGPoint(x: hook.x, y: hook.y - WorldArt.lampString)
                 }
             }
-            if let base { placed.append(Placed(object: object, art: art, base: base, size: size, layer: layer)) }
+            if let base { placed.append(Placed(object: object, art: art, base: base, size: size, layer: Self.chosenLayer(object, natural: layer) ?? layer, natural: layer)) }
         }
         for object in mine where Lights.isFuse(object.kind) { // fuses: from one placed firework to another
             guard let a2 = object.anchor2, let a = fuseEnd(object.anchor), let b = fuseEnd(a2) else { continue }
@@ -635,7 +661,7 @@ struct WorldLayout {
             case (.dock, .dock): layer = .dock
             default: layer = .back
             }
-            lights.append((object, a.point, b.point, layer))
+            lights.append((object, a.point, b.point, Self.chosenLayer(object, natural: layer) ?? layer, layer))
         }
     }
 
@@ -776,11 +802,16 @@ final class WorldRenderer {
         let layout = WorldLayout(objects: objects, screen: screen, time: time)
         CATransaction.begin(); CATransaction.setDisableActions(true)
         var live = Set<UUID>()
+        // Stacking follows the scene's order (Layers): the last thing is the front one. Below zero, so the walkers,
+        // cobwebs and grass added to the same groups stay in front of what's placed, as before.
+        var depth: [UUID: CGFloat] = [:]
+        for (i, o) in objects.enumerated() { depth[o.id] = CGFloat(i - objects.count) }
         for p in layout.placed {
             live.insert(p.object.id)
             let node = nodes[p.object.id] ?? makeNode(p)
             let group = groupLayer(p.layer)
             if node.superlayer !== group { group.addSublayer(node) }
+            node.zPosition = depth[p.object.id] ?? 0
             let f = p.frame
             if WorldArt.isHanging(p.object.kind) {
                 swing(node, p, time: time)
@@ -801,10 +832,12 @@ final class WorldRenderer {
                 let l = CALayer()
                 l.contents = image
                 l.contentsScale = screen.backingScaleFactor
-                l.zPosition = 50
                 islandFronts[p.object.id] = l
                 return l
             }()
+            // Over the island and whatever stands on it, under anything put in front of them in Layers.
+            let onIt = objects.filter { $0.anchor.kind == .island && $0.anchor.key == p.object.id.uuidString }.compactMap { depth[$0.id] }
+            front.zPosition = (onIt + [depth[p.object.id] ?? 0]).max()! + 0.5
             let group = groupLayer(p.layer)
             if front.superlayer !== group { group.addSublayer(front) }
             front.frame = p.frame
@@ -822,6 +855,7 @@ final class WorldRenderer {
             }()
             let group = groupLayer(string.layer)
             if node.layer.superlayer !== group { group.addSublayer(node.layer) }
+            node.layer.zPosition = depth[string.object.id] ?? 0
             node.update(string.a, string.b, cord: string.object.cord.map { CGFloat($0) })
         }
         for (id, node) in lightNodes where !strung.contains(id) { node.layer.removeFromSuperlayer(); lightNodes[id] = nil }
@@ -868,7 +902,7 @@ final class WorldRenderer {
     /// Back group: hidden behind every window. A window's group: hidden behind the windows in front of it.
     private func updateMasks(_ layout: WorldLayout) {
         masksGeneration = WindowTracker.shared.generation
-        let windows = WindowTracker.shared.windows.filter { !$0.isWidget } // front to back
+        let windows = WindowTracker.shared.stack // front to back, our own (the Dashboard) too
         let origin = layout.screen.origin
         func mask(excluding rects: [CGRect]) -> CAShapeLayer {
             // The screen minus the union of the windows (an even-odd path would show through where an odd number

@@ -6,12 +6,13 @@ import AppKit
 enum CozyMacWeatherApp {
     @MainActor
     static func main() {
-        let app = NSApplication.shared
         if let i = CommandLine.arguments.firstIndex(of: "--wallpaper-guard"), i + 1 < CommandLine.arguments.count,
            let pid = pid_t(CommandLine.arguments[i + 1]) {
-            app.setActivationPolicy(.prohibited) // invisible: no Dock icon, no menu
+            // Before NSApplication: once that starts, the helper counts as an app opened, and the Dock kept a second
+            // icon of it among its recent apps. It needs none of that (the screens and the wallpaper work without).
             WallpaperManager.runGuardian(watching: pid)
         }
+        let app = NSApplication.shared
         #if DEBUG
         if let i = CommandLine.arguments.firstIndex(of: "--snapshot-puppet"), i + 1 < CommandLine.arguments.count {
             snapshotPuppets(to: CommandLine.arguments[i + 1])
@@ -130,6 +131,7 @@ private func snapshot(to dir: String, pro: Bool) {
         render(WorldEditor.paletteForSnapshot, size: WorldEditor.paletteSize, appearance: .darkAqua, to: "studio-\(theme.rawValue).png")
     }
     WorldEditor.shared.debugTheme = nil
+    render(WorldEditor.layersForSnapshot, size: CGSize(width: 300, height: 480), appearance: .darkAqua, to: "layers.png")
     render(CozyTV.snapshotCards, size: CGSize(width: 540, height: 520), appearance: .darkAqua, to: "cozytv.png")
 }
 #endif
