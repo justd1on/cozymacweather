@@ -182,6 +182,7 @@ struct PresetCard: View {
     let action: () -> Void
     @State private var hovering = false
     @State private var renaming = false
+    @State private var nameTaken = false
     @State private var newName = ""
 
     var body: some View {
@@ -223,9 +224,15 @@ struct PresetCard: View {
         }
         .alert("Rename Preset", isPresented: $renaming) {
             TextField("Name", text: $newName)
-            Button("Rename") { PresetStore.shared.rename(preset.id, to: newName) }
+            Button("Rename") { if PresetStore.shared.isTaken(newName, except: preset.id) { nameTaken = true } else { PresetStore.shared.rename(preset.id, to: newName) } }
             Button("Cancel", role: .cancel) {}
         }
+        .background(EmptyView().alert("That name is taken", isPresented: $nameTaken) {
+            Button("Choose Another") { DispatchQueue.main.async { renaming = true } }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("You already have a preset called “\(newName.trimmingCharacters(in: .whitespacesAndNewlines))”. Each preset needs its own name.")
+        })
     }
 }
 

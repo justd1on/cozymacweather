@@ -368,12 +368,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let theme = Theme(rawValue: preset.theme), theme.isAvailable else { return }
         guard theme.isFree || LicenseManager.shared.isPro else { showUpgrade(); return }
         ThemeStore.shared.load(preset)
-        open(theme)
+        // With the backgrounds it was saved with (the painted 4K ones need Unlimited, else the cartoon ones show).
+        if let raw = preset.wallpaperStyle, let style = WallpaperStyle(rawValue: raw) { WeatherSettings.shared.wallpaperStyle = style }
+        open(theme, preset: preset.id) // Theme Studio saves into it from now on
     }
 
-    private func open(_ theme: Theme) {
+    private func open(_ theme: Theme, preset: UUID? = nil) {
         guard theme.isAvailable else { return }
         guard theme.isFree || LicenseManager.shared.isPro else { showUpgrade(); return }
+        WorldEditor.shared.preset = preset // a theme picked on its own: saving goes to the theme only
+        WorldEditor.shared.onOpenPreset = { [weak self] p in self?.open(p) }
         clearDesktop() // so the new wallpaper and weather are seen at once
         ThemeStore.shared.activate(theme)
         dashboard?.orderOut(nil)
@@ -392,6 +396,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         guard let theme = wanted ?? (s.isPaused ? nil : s.effectiveTheme) else { showDashboard(); return }
         if s.effectiveTheme != theme { open(theme); return }
         dashboard?.orderOut(nil)
+        WorldEditor.shared.onOpenPreset = { [weak self] p in self?.open(p) }
         WorldEditor.shared.onExit = { [weak self] toDashboard in
             if toDashboard { self?.showDashboard() }
             self?.updateShowcase()

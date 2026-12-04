@@ -89,6 +89,22 @@ final class WorldEditor {
         guard let theme else { return }
         ThemeStore.shared.save(draft, for: theme)
         saved = draft
+        // Opened from a preset: the preset keeps up too (its scene, picture and backgrounds).
+        if let preset, PresetStore.shared.preset(preset)?.theme == theme.rawValue {
+            PresetStore.shared.update(preset, config: draft, layout: layouts[(NSScreen.main ?? NSScreen.screens[0]).localizedName])
+        }
+    }
+
+    /// The preset being edited (opened from the Dashboard or the studio's Presets menu, or just saved as one): saving
+    /// goes into it. Nil: a plain theme. Kept while its theme plays, so the studio opened again still saves into it.
+    var preset: UUID?
+    /// Opens a saved scene (the Presets menu): set by the app.
+    @ObservationIgnored var onOpenPreset: (Preset) -> Void = { _ in }
+
+    /// The Presets menu: what's here is saved first, then the chosen preset opens (its theme, scene and backgrounds).
+    func openPreset(_ p: Preset) {
+        finish(save: true)
+        onOpenPreset(p)
     }
 
     /// Leaves editing. Unsaved changes are kept only when `save` is true.
@@ -114,11 +130,15 @@ final class WorldEditor {
     }
 
     /// Keeps the scene on the desktop as a named preset (with a picture of it).
-    func saveAsPreset(named name: String) {
-        guard let theme else { return }
+    /// Saves the scene as a new preset, which is then the one being edited. False: the name is empty or taken.
+    @discardableResult
+    func saveAsPreset(named name: String) -> Bool {
+        guard let theme else { return false }
         let screen = (NSScreen.main ?? NSScreen.screens[0]).localizedName
-        PresetStore.shared.save(name: name, theme: theme, config: draft, layout: layouts[screen])
+        guard let id = PresetStore.shared.save(name: name, theme: theme, config: draft, layout: layouts[screen]) else { return false }
+        preset = id
         Sound.play(.sparkle, volume: 0.6)
+        return true
     }
 
     // MARK: Editing
@@ -274,7 +294,7 @@ final class WorldEditor {
 
     // MARK: Palette
 
-    static let paletteSize = CGSize(width: 900, height: 244)
+    static let paletteSize = CGSize(width: 990, height: 244)
     #if DEBUG
     /// Dev aid for `--snapshot`: the palette for `debugTheme` without opening the studio.
     var debugTheme: Theme? { get { theme } set { theme = newValue } }
@@ -557,7 +577,10 @@ private struct PaletteView: View {
     }()
     @State private var showSettings = false
     @State private var naming = false
+    @State private var nameTaken = false
     @State private var presetName = ""
+    private var presets: PresetStore { PresetStore.shared }
+    private var openPreset: Preset? { presets.preset(editor.preset).flatMap { $0.theme == editor.theme?.rawValue ? $0 : nil } }
 
     private var hint: String {
         if category == .folders {
@@ -589,34 +612,58 @@ private struct PaletteView: View {
 
     var body: some View {
         VStack(spacing: 8) {
-            HStack(spacing: 10) {
+            HStack(spacing: 8) {
                 HStack(spacing: 10) { // the grip: grab here (or any empty part of the palette) to move it
                     Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
                     Image(systemName: editor.theme?.symbol ?? "snowflake").foregroundStyle(.tint)
-                    Text("\(editor.theme?.title ?? "") — Theme Studio").font(.headline)
-                        .lineLimit(1).fixedSize() // never cut short: the hint has its own line below
+                    Text("\(editor.theme?.title ?? "") — \(openPreset?.name ?? "Theme Studio")").font(.headline)
+                        .lineLimit(1).truncationMode(.tail) // a very long preset name is cut, never the buttons
+                        .frame(maxWidth: 300, alignment: .leading).fixedSize(horizontal: openPreset == nil, vertical: false)
                 }
                 .overlay(PaletteMover()) // on top, so these always move the palette
                 .help("Drag to move the palette anywhere")
                 Spacer(minLength: 8)
                 Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                     .popover(isPresented: $showSettings) { SettingsPopover().padding(14).frame(width: 300) }
-                Button { presetName = ""; naming = true } label: { Label("Save as Preset…", systemImage: "square.and.arrow.down.on.square") }
-                    .help("Keep this scene: it will be in the Dashboard under Presets")
-                    .alert("Save as Preset", isPresented: $naming) {
+                Menu { // open another saved scene here (what's on now is saved first)
+                    if presets.presets.isEmpty { Text("No presets yet — save one with New Preset…") }
+                    ForEach(presets.presets) { p in
+                        Button {
+                            editor.openPreset(p)
+                        } label: {
+                            Label("\(p.name) — \(Theme(rawValue: p.theme)?.title ?? p.theme)", systemImage: p.id == editor.preset ? "checkmark" : (Theme(rawValue: p.theme)?.symbol ?? "square"))
+                        }
+                    }
+                } label: { Label("Presets", systemImage: "square.stack") }
+                    .menuStyle(.borderlessButton).fixedSize()
+                    .help("Open one of your saved scenes (this one is saved first)")
+                Button { presetName = ""; naming = true } label: { Label("New Preset…", systemImage: "square.and.arrow.down.on.square") }
+                    .fixedSize()
+                    .help("Save this scene as a new preset: it will be in the Dashboard and in the Presets menu")
+                    .alert("New Preset", isPresented: $naming) {
                         TextField("Name", text: $presetName)
-                        Button("Save") { editor.saveAsPreset(named: presetName) }
+                        Button("Save") {
+                            let name = presetName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if presets.isTaken(name) { nameTaken = true } else if !name.isEmpty { editor.saveAsPreset(named: name) }
+                        }
                         Button("Cancel", role: .cancel) {}
                     } message: {
                         Text("Give this scene a name. You'll find it in the Dashboard under Presets.")
                     }
+                    .background(EmptyView().alert("That name is taken", isPresented: $nameTaken) {
+                        Button("Choose Another") { DispatchQueue.main.async { naming = true } }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text("You already have a preset called “\(presetName.trimmingCharacters(in: .whitespacesAndNewlines))”. Each preset needs its own name.")
+                    })
                 #if DEBUG // easter-egg triggers: developer version only (scripts/build-app.sh --dev); customers find them on their own
-                EasterEggButton(theme: editor.theme)
+                EasterEggButton(theme: editor.theme).fixedSize()
                 #endif
                 Button { editor.onMakeTV() } label: { Label("Make it TV", systemImage: "tv") }
+                    .fixedSize()
                     .help("Turn this scene into a 4K video that loops forever, to play on your TV from a USB flash drive.")
-                Button("Dashboard") { editor.finish(save: true, toDashboard: true) }
-                Button("Cancel") { editor.finish(save: false) }
+                Button("Dashboard") { editor.finish(save: true, toDashboard: true) }.fixedSize()
+                Button("Cancel") { editor.finish(save: false) }.fixedSize()
                 Button("Save") { editor.finish(save: true) }
                     .keyboardShortcut("s", modifiers: .command)
                     .buttonStyle(.borderedProminent)

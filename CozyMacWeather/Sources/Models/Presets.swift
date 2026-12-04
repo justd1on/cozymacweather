@@ -9,6 +9,8 @@ struct Preset: Codable, Identifiable, Equatable {
     var config: ThemeConfig
     var created = Date()
     var thumbnail: Data?   // PNG
+    /// The backgrounds it was saved with ("Animated" or the painted 4K "Theme"): opening it brings them back.
+    var wallpaperStyle: String?
 }
 
 @MainActor @Observable
@@ -34,26 +36,44 @@ final class PresetStore {
         if let data = try? JSONEncoder().encode(presets) { try? data.write(to: Self.file, options: .atomic) }
     }
 
-    /// Saves the scene now being edited (a name already used replaces that preset).
-    func save(name: String, theme: Theme, config: ThemeConfig, layout: WorldLayout?) {
+    /// Another preset already has this name (names are unique, whatever the case)?
+    func isTaken(_ name: String, except id: UUID? = nil) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        let picture = Self.thumbnail(theme: theme, layout: layout)
-        if let i = presets.firstIndex(where: { $0.name == trimmed && $0.theme == theme.rawValue }) {
-            presets[i].config = config
-            presets[i].thumbnail = picture
-            presets[i].created = Date()
-        } else {
-            presets.insert(Preset(name: trimmed, theme: theme.rawValue, config: config, thumbnail: picture), at: 0)
-        }
+        return presets.contains { $0.id != id && $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }
+    }
+
+    /// Saves the scene now being edited as a new preset, with the backgrounds now on. Nil when the name is empty or
+    /// already taken.
+    @discardableResult
+    func save(name: String, theme: Theme, config: ThemeConfig, layout: WorldLayout?) -> UUID? {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !isTaken(trimmed) else { return nil }
+        let preset = Preset(name: trimmed, theme: theme.rawValue, config: config, thumbnail: Self.thumbnail(theme: theme, layout: layout),
+                            wallpaperStyle: WeatherSettings.shared.effectiveWallpaperStyle.rawValue)
+        presets.insert(preset, at: 0)
+        write()
+        return preset.id
+    }
+
+    /// The preset opened in Theme Studio, saved again: its scene, picture and backgrounds as they are now.
+    func update(_ id: UUID, config: ThemeConfig, layout: WorldLayout?) {
+        guard let i = presets.firstIndex(where: { $0.id == id }), let theme = Theme(rawValue: presets[i].theme) else { return }
+        presets[i].config = config
+        presets[i].thumbnail = Self.thumbnail(theme: theme, layout: layout)
+        presets[i].wallpaperStyle = WeatherSettings.shared.effectiveWallpaperStyle.rawValue
         write()
     }
 
-    func rename(_ id: UUID, to name: String) {
+    func preset(_ id: UUID?) -> Preset? { presets.first { $0.id == id } }
+
+    /// False when the name is empty or another preset has it.
+    @discardableResult
+    func rename(_ id: UUID, to name: String) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, let i = presets.firstIndex(where: { $0.id == id }) else { return }
+        guard !trimmed.isEmpty, !isTaken(trimmed, except: id), let i = presets.firstIndex(where: { $0.id == id }) else { return false }
         presets[i].name = trimmed
         write()
+        return true
     }
 
     func delete(_ id: UUID) {
