@@ -63,8 +63,6 @@ final class WorldEditor {
     var onGulls: () -> Void = {}
     /// Developer version: Santa flies in now (Christmas; needs a house, and Santa not caught yet).
     var onSanta: () -> Void = {}
-    /// "Make it TV": the scene becomes a Cozy TV video.
-    var onMakeTV: () -> Void = {}
 
     @ObservationIgnored private var overlays: [EditorOverlay] = []
     @ObservationIgnored private var palette: NSPanel?
@@ -773,9 +771,6 @@ private struct PaletteView: View {
                 #if DEBUG // easter-egg triggers: developer version only (scripts/build-app.sh --dev); customers find them on their own
                 EasterEggButton(theme: editor.theme).fixedSize()
                 #endif
-                Button { editor.onMakeTV() } label: { Label("Make it TV", systemImage: "tv") }
-                    .fixedSize()
-                    .help("Turn this scene into a 4K video that loops forever, to play on your TV from a USB flash drive.")
                 Button("Dashboard") { editor.finish(save: true, toDashboard: true) }.fixedSize()
                 Button("Cancel") { editor.finish(save: false) }.fixedSize()
                 Button("Save") { editor.finish(save: true) }

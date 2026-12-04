@@ -121,6 +121,8 @@ private func snapshot(to dir: String, pro: Bool) {
         render(DashboardView(), size: CGSize(width: 1000, height: 700), appearance: appearance, to: "dashboard-\(suffix).png")
         DashboardState.shared.tab = .presets
         render(DashboardView(), size: CGSize(width: 1000, height: 700), appearance: appearance, to: "presets-\(suffix).png")
+        DashboardState.shared.tab = .cozyTV
+        render(DashboardView(), size: CGSize(width: 1000, height: 700), appearance: appearance, to: "cozytv-page-\(suffix).png")
         DashboardState.shared.tab = .themes
         render(SettingsView(), size: CGSize(width: 520, height: 620), appearance: appearance, to: "settings-\(suffix).png")
     }

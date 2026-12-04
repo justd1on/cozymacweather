@@ -3,7 +3,7 @@ import ScreenCaptureKit
 import Security
 import SwiftUI
 
-/// Cozy TV: Theme Studio's "Make it TV" turns the scene into a 4K video that loops seamlessly, saved in
+/// Cozy TV: the Dashboard's "Make it TV" turns a theme's scene into a 4K video that loops seamlessly, saved in
 /// Movies › Cozy TV, to copy onto a USB flash drive and play on a TV. Video only: nothing on the TV can be edited.
 @MainActor
 final class CozyTV {
@@ -28,14 +28,31 @@ final class CozyTV {
     /// Set by the app: the theme's surprise right now (Zeus, Cupid, the egg hunt, midnight…), and its tidy-up after.
     var surprise: (Theme) -> Void = { _ in }
     var surpriseDone: (Theme) -> Void = { _ in }
-    /// Back into Theme Studio for this theme.
-    var keepEditing: (Theme) -> Void = { _ in }
+    /// Back to the Dashboard (its Cozy TV page), where the video was asked for.
+    var back: (Theme) -> Void = { _ in }
 
     let progress = TVProgress()
     private var panel: NSPanel?
     private var recorder: TVRecorder?
     private var cancelled = false
     private(set) var isBusy = false
+
+    #if DEBUG
+    /// Dev aid (`--tv-check <file>`): what macOS says about Screen Recording for this app, written to a file.
+    static func check(to path: String) {
+        Task {
+            var lines = ["preflight=\(CGPreflightScreenCaptureAccess())", "build=\(buildStamp())",
+                         "askedFor=\(UserDefaults.standard.string(forKey: "tvPermissionAskedForBuild") ?? "-")"]
+            do {
+                let c = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+                lines.append("content: displays=\(c.displays.count) windows=\(c.windows.count)")
+            } catch {
+                lines.append("content error: \(error)")
+            }
+            try? lines.joined(separator: "\n").write(toFile: path, atomically: true, encoding: .utf8)
+        }
+    }
+    #endif
 
     // MARK: Flow
 
@@ -49,7 +66,7 @@ final class CozyTV {
                 Text(surprise).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             HStack {
-                Button("Cancel") { self.close() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { self.close(); self.back(theme) }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button("Without Surprises") { WorldEditor.shared.finish(save: true); self.make(theme, surprises: false) }
                 Button("With Surprises") { WorldEditor.shared.finish(save: true); self.make(theme, surprises: true) }
@@ -157,7 +174,7 @@ final class CozyTV {
         recorder?.cancel()
         CozyTV.quiet = false
         close()
-        keepEditing(theme)
+        back(theme)
     }
 
     // MARK: Cards
@@ -177,7 +194,7 @@ final class CozyTV {
         show(TVCard(icon: "sparkles.tv", title: "Theme is ready to make your TV cozy",
                     text: "“\(file.lastPathComponent)” is in Movies › Cozy TV. Copy it to a USB flash drive, plug it into your TV and play it — on repeat, it never ends.") {
             HStack {
-                Button("Continue Editing") { self.close(); self.keepEditing(theme) }
+                Button("Back to Dashboard") { self.close(); self.back(theme) }
                 Spacer()
                 Button("Open Videos Folder") {
                     self.close()
@@ -192,7 +209,7 @@ final class CozyTV {
         show(TVCard(icon: "exclamationmark.triangle", title: "The video couldn't be made", text: reason) {
             HStack {
                 Spacer()
-                Button("Continue Editing") { self.close(); self.keepEditing(theme) }.keyboardShortcut(.defaultAction)
+                Button("Back to Dashboard") { self.close(); self.back(theme) }.keyboardShortcut(.defaultAction)
             }
         })
     }
@@ -234,12 +251,12 @@ final class CozyTV {
         show(TVCard(icon: "rectangle.dashed.badge.record", title: "Allow screen recording",
                     text: "To film your scene, \(AppIdentity.name) needs Screen & System Audio Recording. In System Settings, turn it on for \(AppIdentity.name) (after an update it has to be turned on once more, even if it looks on already: switch it off and on), let macOS reopen the app, then click Make it TV again.") {
             HStack {
-                Button("Continue Editing") { self.close(); self.keepEditing(theme) }
+                Button("Back to Dashboard") { self.close(); self.back(theme) }
                 Spacer()
                 Button("Open System Settings") {
                     self.close()
                     NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-                    self.keepEditing(theme)
+                    self.back(theme)
                 }
                 .keyboardShortcut(.defaultAction).buttonStyle(.borderedProminent)
             }
@@ -288,7 +305,7 @@ extension CozyTV {
             }
             TVCard(icon: "sparkles.tv", title: "Theme is ready to make your TV cozy",
                    text: "“Rain — Cozy TV 03.12.26 3.10.mp4” is in Movies › Cozy TV. Copy it to a USB flash drive, plug it into your TV and play it — on repeat, it never ends.") {
-                HStack { Button("Continue Editing") {}; Spacer(); Button("Open Videos Folder") {}.buttonStyle(.borderedProminent) }
+                HStack { Button("Back to Dashboard") {}; Spacer(); Button("Open Videos Folder") {}.buttonStyle(.borderedProminent) }
             }
         }
         .padding(30)

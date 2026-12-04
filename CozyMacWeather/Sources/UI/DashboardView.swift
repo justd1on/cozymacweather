@@ -7,7 +7,7 @@ final class DashboardState {
     var showSettings = false
     var showCoupons = false
     var tab: Tab = .themes
-    enum Tab: String, CaseIterable { case themes = "Themes", presets = "Presets" }
+    enum Tab: String, CaseIterable { case themes = "Themes", presets = "Presets", cozyTV = "Cozy TV" }
 }
 
 /// The start screen: every theme as a little window. Picking one puts it on the desktop and opens Theme Studio.
@@ -15,6 +15,8 @@ struct DashboardView: View {
     var onOpen: (Theme) -> Void = { _ in }
     var onOpenPreset: (Preset) -> Void = { _ in }
     var onUpgrade: () -> Void = {}
+    /// Cozy TV's "Make it TV": that theme's scene becomes a video.
+    var onMakeTV: (Theme) -> Void = { _ in }
     private let presets = PresetStore.shared
 
     /// The wallpapers' look: the painted ones are part of Unlimited (asking for them without it opens the offer).
@@ -61,7 +63,6 @@ struct DashboardView: View {
                     .help("The coupons from your New Year presents")
                 }
                 if license.isPro { Badge(text: "UNLIMITED", color: .orange) }
-                CozyTVButton()
                 if settings.hasTheme {
                     Button {
                         settings.theme = nil // off: the desktop and the user's own wallpaper come back
@@ -89,33 +90,51 @@ struct DashboardView: View {
             .padding(.top, 22)
             .padding(.bottom, 8)
 
-            HStack(spacing: 28) {
-                HStack(spacing: 8) {
-                    Text("Backgrounds").foregroundStyle(.secondary)
-                    Picker("Backgrounds", selection: backgrounds) {
-                        Text("Animated").tag(WallpaperStyle.animated)
-                        if license.isPro { Text("Theme").tag(WallpaperStyle.theme) }
-                        else { Label("Theme", systemImage: "lock.fill").tag(WallpaperStyle.theme) }
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 190)
-                    .help(license.isPro ? "Cartoon wallpapers, or the painted ones" : "The painted wallpapers come with CozyMacWeather Unlimited")
-                }
-                Picker("", selection: $state.tab) {
-                    ForEach(DashboardState.Tab.allCases, id: \.self) { tab in
-                        Text(tab == .presets && !presets.presets.isEmpty ? "Presets (\(presets.presets.count))" : tab.rawValue).tag(tab)
-                    }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(width: 260)
-            }
-            .padding(.top, 6)
-            .padding(.bottom, 14)
+            menu
         }
         .background(Color(nsColor: .windowBackgroundColor))
         .zIndex(1)
+    }
+
+    /// The pages, as a menu like the website's: plain words in a row, the open one in bold and underlined.
+    private var menu: some View {
+        HStack(spacing: 28) {
+            ForEach(DashboardState.Tab.allCases, id: \.self) { tab in
+                let open = state.tab == tab
+                Button { state.tab = tab } label: {
+                    VStack(spacing: 7) {
+                        Text(tab == .presets && !presets.presets.isEmpty ? "Presets (\(presets.presets.count))" : tab.rawValue)
+                            .font(.system(size: 15, weight: open ? .semibold : .regular))
+                            .foregroundStyle(open ? .primary : .secondary)
+                        Capsule().fill(open ? Color.accentColor : .clear).frame(height: 3).frame(maxWidth: .infinity)
+                    }
+                    .fixedSize()
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 28)
+        .padding(.top, 10)
+    }
+
+    /// The Themes page's backgrounds: the cartoon (Animated) ones or the painted 4K ones.
+    private var backgroundsPicker: some View {
+        HStack(spacing: 10) {
+            Text("Backgrounds").foregroundStyle(.secondary)
+            Picker("Backgrounds", selection: backgrounds) {
+                Text("Animated").tag(WallpaperStyle.animated)
+                if license.isPro { Text("4K").tag(WallpaperStyle.theme) }
+                else { Label("4K", systemImage: "lock.fill").tag(WallpaperStyle.theme) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(width: 190)
+            .help(license.isPro ? "Cartoon wallpapers, or the painted 4K ones" : "The painted 4K wallpapers come with CozyMacWeather Unlimited")
+            Spacer()
+        }
+        .controlSize(.large)
     }
 
     private var cards: some View {
@@ -130,19 +149,24 @@ struct DashboardView: View {
     private var themesScroll: some View {
             ScrollView {
                 if state.tab == .themes {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 24)], spacing: 26) {
-                        ForEach(Theme.allCases) { theme in
-                            ThemeCard(theme: theme,
-                                      active: settings.effectiveTheme == theme,
-                                      unlocked: theme.isFree || license.isPro) { onOpen(theme) }
+                    VStack(alignment: .leading, spacing: 22) {
+                        backgroundsPicker
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 220, maximum: 320), spacing: 24)], spacing: 26) {
+                            ForEach(Theme.allCases) { theme in
+                                ThemeCard(theme: theme,
+                                          active: settings.effectiveTheme == theme,
+                                          unlocked: theme.isFree || license.isPro) { onOpen(theme) }
+                            }
                         }
                     }
                     .padding(28)
+                } else if state.tab == .cozyTV {
+                    CozyTVPage(onMake: onMakeTV)
                 } else if presets.presets.isEmpty {
                     VStack(spacing: 10) {
                         Image(systemName: "square.stack.3d.up").font(.system(size: 40)).foregroundStyle(.secondary)
                         Text("No presets yet").font(.title3.bold())
-                        Text("Build a scene in Theme Studio, then click “Save as Preset…” to keep it here.")
+                        Text("Build a scene in Theme Studio, then click “New Preset…” to keep it here.")
                             .foregroundStyle(.secondary).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
@@ -454,24 +478,89 @@ struct SettingsView: View {
     }
 }
 
-/// The Dashboard's "Cozy TV": opens Movies › Cozy TV in Finder; the ? next to it says what it is.
-private struct CozyTVButton: View {
-    @State private var showHelp = false
+/// The Dashboard's Cozy TV page: a theme's scene as a 4K video that loops forever, for a TV (from a USB flash drive),
+/// and the videos made so far (in Movies › Cozy TV).
+private struct CozyTVPage: View {
+    let onMake: (Theme) -> Void
+    @State private var theme: Theme = WeatherSettings.shared.effectiveTheme.flatMap { $0.isAvailable ? $0 : nil } ?? .christmas
+    @State private var videos: [(url: URL, date: Date, size: Int)] = []
+    private let license = LicenseManager.shared
+
     var body: some View {
-        HStack(spacing: 4) {
-            Button { CozyTV.openFolder() } label: { Label("Cozy TV", systemImage: "tv") }
-                .help("Your Cozy TV videos in Finder")
-            Button { showHelp.toggle() } label: { Image(systemName: "questionmark.circle") }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .popover(isPresented: $showHelp, arrowEdge: .bottom) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("Cozy TV").font(.headline)
-                        Text("A theme as a 4K video that loops forever, for your TV. In Theme Studio, click Make it TV: the video lands here, in Movies › Cozy TV.")
-                        Text("You need a USB flash drive: copy the video onto it, plug it into your TV and play it on repeat.")
-                    }
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(14).frame(width: 300)
+        VStack(alignment: .leading, spacing: 26) {
+            HStack(alignment: .top, spacing: 28) {
+                // The theme on a little TV.
+                VStack(spacing: 0) {
+                    ThemePreview(theme: theme, maxPixels: 700)
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 4))
+                        .padding(9)
+                        .background(Color.black, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                        .shadow(color: .black.opacity(0.25), radius: 10, y: 5)
+                    Rectangle().fill(Color.primary.opacity(0.35)).frame(width: 70, height: 14) // the stand
+                    Capsule().fill(Color.primary.opacity(0.35)).frame(width: 150, height: 6)
                 }
+                .frame(width: 360)
+                VStack(alignment: .leading, spacing: 14) {
+                    Text("Make your TV cozy").font(.system(size: 22, weight: .bold, design: .rounded))
+                    Text("Your theme's scene becomes a 4K video that loops forever. Copy it to a USB flash drive, plug it into your TV and play it on repeat.")
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        Text("Theme").foregroundStyle(.secondary)
+                        Picker("Theme", selection: $theme) {
+                            ForEach(Theme.allCases.filter(\.isAvailable)) { t in
+                                if t.isFree || license.isPro { Label(t.title, systemImage: t.symbol).tag(t) }
+                                else { Label("\(t.title) (Unlimited)", systemImage: "lock.fill").tag(t) }
+                            }
+                        }
+                        .labelsHidden().frame(width: 230)
+                    }
+                    Button { onMake(theme) } label: {
+                        Label("Make it TV", systemImage: "tv").padding(.horizontal, 8)
+                    }
+                    .buttonStyle(.borderedProminent).controlSize(.large)
+                    Text("The scene you built for this theme in Theme Studio is filmed; it takes about 3 minutes. Your windows, the Dock and the pointer aren't in the video.")
+                        .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Divider()
+            HStack {
+                Text("Your videos").font(.headline)
+                Spacer()
+                Button { CozyTV.openFolder() } label: { Label("Open Folder", systemImage: "folder") }
+            }
+            if videos.isEmpty {
+                Text("No videos yet. They're saved in Movies › Cozy TV.").foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 8) {
+                    ForEach(videos, id: \.url) { video in
+                        HStack(spacing: 12) {
+                            Image(systemName: "film").font(.title3).foregroundStyle(.secondary).frame(width: 24)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(video.url.deletingPathExtension().lastPathComponent).lineLimit(1)
+                                Text("\(video.date.formatted(date: .abbreviated, time: .shortened)) · \(ByteCountFormatter.string(fromByteCount: Int64(video.size), countStyle: .file))")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([video.url]) }
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(Color.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
+            }
         }
+        .padding(28)
+        .onAppear(perform: reload)
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in reload() } // a new video since
+    }
+
+    private func reload() {
+        let keys: [URLResourceKey] = [.contentModificationDateKey, .fileSizeKey]
+        let files = (try? FileManager.default.contentsOfDirectory(at: CozyTV.folder, includingPropertiesForKeys: keys)) ?? []
+        videos = files.filter { $0.pathExtension.lowercased() == "mp4" }.compactMap { url in
+            let v = try? url.resourceValues(forKeys: Set(keys))
+            return (url, v?.contentModificationDate ?? .distantPast, v?.fileSize ?? 0)
+        }.sorted { $0.date > $1.date }
     }
 }

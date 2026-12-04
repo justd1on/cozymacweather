@@ -17,6 +17,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             NSApp.applicationIconImage = icon // unbundled `swift run`: the .app gets it from AppIcon.icns
         }
         NSApp.mainMenu = mainMenu()
+        #if DEBUG
+        if let i = CommandLine.arguments.firstIndex(of: "--tv-check"), i + 1 < CommandLine.arguments.count { CozyTV.check(to: CommandLine.arguments[i + 1]) }
+        #endif
         UpdateChecker.shared.start() // a newer version on the website? (asks a few seconds after launch)
         overlays = OverlayWindowManager()
         WorldEditor.shared.onTestMidnight = { [weak self] in // Theme Studio's "Test Midnight": leave the editor, watch it happen
@@ -51,9 +54,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
             WorldEditor.shared.finish(save: true)
             self?.overlays.summonStorm()
         }
-        WorldEditor.shared.onMakeTV = { // Theme Studio's "Make it TV"
-            if let theme = WorldEditor.shared.theme { CozyTV.shared.start(theme) }
-        }
         CozyTV.shared.surprise = { [weak self] theme in // "With Surprises": the theme's big moment, while it's filmed
             guard let overlays = self?.overlays else { return }
             switch theme {
@@ -71,7 +71,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         CozyTV.shared.surpriseDone = { [weak self] theme in
             if theme == .newYear { self?.overlays.endMidnightTest() } // the gifts go, the show stops
         }
-        CozyTV.shared.keepEditing = { [weak self] theme in self?.openStudio(theme) }
+        CozyTV.shared.back = { [weak self] _ in
+            DashboardState.shared.tab = .cozyTV
+            self?.showDashboard()
+        }
         // The theme's wallpaper is only on the desktop while a theme plays (it is given back on quit). Left over from
         // a crash or a forced quit: the user's own comes back now.
         if let theme = WeatherSettings.shared.effectiveTheme { WallpaperManager.apply(theme) }
@@ -346,7 +349,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let window = dashboard ?? {
             let view = DashboardView(onOpen: { [weak self] theme in self?.open(theme) },
                                      onOpenPreset: { [weak self] preset in self?.open(preset) },
-                                     onUpgrade: { [weak self] in self?.showUpgrade() })
+                                     onUpgrade: { [weak self] in self?.showUpgrade() },
+                                     onMakeTV: { [weak self] theme in self?.makeTV(theme) })
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = AppIdentity.name
             window.styleMask = [.titled, .closable, .miniaturizable, .resizable]
@@ -387,6 +391,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         WorldEditor.shared.begin(theme) // Theme Studio: edit the world right on the desktop
         updateShowcase()
+    }
+
+    /// The Dashboard's Cozy TV: the theme goes on the desktop as its scene was saved (no Theme Studio), the desktop
+    /// is cleared and the Dashboard steps aside — it would hide part of the scene — then the filming starts.
+    private func makeTV(_ theme: Theme) {
+        guard theme.isAvailable, !CozyTV.shared.isBusy, !WorldEditor.shared.isEditing else { return }
+        guard theme.isFree || LicenseManager.shared.isPro else { showUpgrade(); return }
+        let switching = WeatherSettings.shared.effectiveTheme != theme || WeatherSettings.shared.isPaused
+        clearDesktop()
+        if switching { ThemeStore.shared.activate(theme) }
+        WeatherSettings.shared.isPaused = false
+        dashboard?.orderOut(nil)
+        updateShowcase()
+        // The windows minimise one by one and a new wallpaper fades in: a moment before the camera rolls.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (switching ? 2.5 : 1.5)) { CozyTV.shared.start(theme) }
     }
 
     /// ⌃⌥⌘T: Theme Studio for the theme that's on (no theme: the Dashboard, to pick one).
