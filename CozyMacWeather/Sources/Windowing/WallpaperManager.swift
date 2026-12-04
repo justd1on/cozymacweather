@@ -55,7 +55,10 @@ enum WallpaperManager {
             signal(sig, SIG_IGN)
             let source = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             source.setEventHandler {
-                MainActor.assumeIsolated { if WeatherSettings.shared.changesWallpaper { restoreOriginal() } }
+                MainActor.assumeIsolated {
+                    if WeatherSettings.shared.changesWallpaper { restoreOriginal() }
+                    FolderThemer.restoreNow()
+                }
                 exit(0)
             }
             source.resume()
@@ -81,6 +84,7 @@ enum WallpaperManager {
         for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] { signal(sig, SIG_IGN) } // Ctrl+C reaches us too: outlive the app
         while kill(pid, 0) == 0 || errno == EPERM { usleep(500_000) }
         if NSScreen.screens.contains(where: showsTheme(on:)) { restoreOriginal() }
+        FolderWorker.restoreAll() // the Desktop's folders too (Folder Themes)
         exit(0)
     }
 

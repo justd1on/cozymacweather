@@ -30,6 +30,7 @@ enum WorldCategory: String, CaseIterable, Identifiable {
     case love = "Love", spooky = "Spooky", harvest = "Harvest", luck = "Luck", beach = "Beach"
     case storm = "Storm", nature = "Nature", decor = "Decor"
     case people = "People", sky = "Sky"
+    case folders = "Folder Themes"
     var id: Self { self }
     var symbol: String {
         switch self {
@@ -49,6 +50,7 @@ enum WorldCategory: String, CaseIterable, Identifiable {
         case .decor: "sparkles"
         case .people: "figure.wave"
         case .sky: "cloud.fill"
+        case .folders: "folder.fill"
         }
     }
 }
@@ -294,6 +296,10 @@ struct WorldItem: Identifiable {
         WorldItem(kind: "person:woman", title: "Woman", height: 50, category: .people),
         WorldItem(kind: WorldArt.santa, title: "Santa", height: 60, category: .people), // once he's been unlocked
         WorldItem(kind: "island", title: "Flying Island", height: 230, category: .sky),
+        // Not placed: clicking one dresses every folder on the Desktop in it (FolderThemer).
+        WorldItem(kind: "folders/xmas_snowy", title: "Snowy", height: 0, category: .folders),
+        WorldItem(kind: "folders/xmas_gift", title: "Gift", height: 0, category: .folders),
+        WorldItem(kind: "folders/xmas_holly", title: "Holly", height: 0, category: .folders),
     ]
 }
 

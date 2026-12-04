@@ -183,7 +183,10 @@ final class CharacterWindow: ClickThroughWindow {
     /// Snowplows placed in Theme Studio.
     func plowSpots() -> [CharacterEngine.PlowSpot] {
         (worldLayout?.placed ?? []).compactMap { p in
-            guard p.object.kind == WorldArt.snowplow, let surface = surfaceID(of: p) else { return nil }
+            guard p.object.kind == WorldArt.snowplow, var surface = surfaceID(of: p) else { return nil }
+            // Put on the ground under the Dock it would drive about hidden behind it: it clears the Dock instead.
+            if surface == .floor, let dock = worldLayout?.surfaces.first(where: { if case .dock = $0.kind { true } else { false } }),
+               p.base.x >= min(dock.from.x, dock.to.x), p.base.x <= max(dock.from.x, dock.to.x) { surface = .dock }
             return CharacterEngine.PlowSpot(id: p.object.id, surface: surface, x: Float(p.base.x), height: Float(p.size.height))
         }
     }

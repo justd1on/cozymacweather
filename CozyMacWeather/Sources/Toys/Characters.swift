@@ -198,8 +198,11 @@ final class CharacterEngine {
             let half = spot.height / 40 * 36 // to the blade
             st.dx += st.dir * 34 * dt
             let ahead = st.dx + st.dir * half
-            if ahead < 6 || ahead > s.width - 6 { st.dir = -st.dir } // the end of the surface: turns round
-            else if let b = s.bin(at: s.origin.x + ahead), !s.visible[b] { st.dir = -st.dir } // a window in front
+            // Out in the open it turns round at the end of the surface or a window in front. Hidden itself (a window
+            // moved over it), it drives on out instead — turning at hidden snow both ways it would shake on the spot.
+            let inOpen = s.bin(at: s.origin.x + st.dx).map { s.visible[$0] } ?? true
+            if ahead < 6 || ahead > s.width - 6 { st.dir = -st.dir }
+            else if inOpen, let b = s.bin(at: s.origin.x + ahead), !s.visible[b] { st.dir = -st.dir }
             // The blade scrapes the surface clean and shoves what it scraped up into a berm just ahead of it. The
             // berm is pushed along (the blade keeps reaching it) and grows; once it's as high as snow can stand,
             // the excess spills over its top and tumbles forward and to the sides.

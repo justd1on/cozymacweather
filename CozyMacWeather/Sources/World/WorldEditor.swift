@@ -100,10 +100,18 @@ final class WorldEditor {
         DesktopIcons.shared.stop()
         overlays.forEach { $0.close() }; overlays = []
         palette?.close(); palette = nil
+        FolderThemer.sync() // cancelled: the folders go back to what was saved
         onExit(toDashboard)
     }
 
     func layout(for screen: String) -> WorldLayout? { layouts[screen] }
+
+    /// Folder Themes: every folder on the Desktop wears this one now (clicking the one already on: normal folders).
+    func pickFolderTheme(_ kind: String) {
+        draft.folderTheme = draft.folderTheme == kind ? nil : kind
+        Sound.play(.pop, volume: 0.6)
+        FolderThemer.sync()
+    }
 
     /// Keeps the scene on the desktop as a named preset (with a picture of it).
     func saveAsPreset(named name: String) {
@@ -266,7 +274,7 @@ final class WorldEditor {
 
     // MARK: Palette
 
-    static let paletteSize = CGSize(width: 900, height: 216)
+    static let paletteSize = CGSize(width: 900, height: 244)
     #if DEBUG
     /// Dev aid for `--snapshot`: the palette for `debugTheme` without opening the studio.
     var debugTheme: Theme? { get { theme } set { theme = newValue } }
@@ -552,6 +560,9 @@ private struct PaletteView: View {
     @State private var presetName = ""
 
     private var hint: String {
+        if category == .folders {
+            return "Click a style: every folder on your Desktop wears it while this theme plays · click it again for normal folders"
+        }
         guard let held = editor.held else { return "Drag things onto the desktop — or click one, then click where it goes." }
         if Lights.isFuse(held.kind) {
             return editor.lightsStart == nil ? "Click a firework to tie the fuse to"
@@ -572,15 +583,21 @@ private struct PaletteView: View {
         WorldCategory.allCases.filter { c in themeItems.contains { $0.category == c } }
     }
     private var shownItems: [WorldItem] { themeItems.filter { $0.category == category } }
+    private func chosen(_ item: WorldItem) -> Bool {
+        item.category == .folders ? editor.draft.folderTheme == item.kind : editor.held?.kind == item.kind
+    }
 
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
-                Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
-                    .help("Drag the palette to move it anywhere")
-                Image(systemName: editor.theme?.symbol ?? "snowflake").foregroundStyle(.tint)
-                Text("\(editor.theme?.title ?? "") — Theme Studio").font(.headline)
-                    .lineLimit(1).fixedSize() // never cut short: the hint has its own line below
+                HStack(spacing: 10) { // the grip: grab here (or any empty part of the palette) to move it
+                    Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                    Image(systemName: editor.theme?.symbol ?? "snowflake").foregroundStyle(.tint)
+                    Text("\(editor.theme?.title ?? "") — Theme Studio").font(.headline)
+                        .lineLimit(1).fixedSize() // never cut short: the hint has its own line below
+                }
+                .overlay(PaletteMover()) // on top, so these always move the palette
+                .help("Drag to move the palette anywhere")
                 Spacer(minLength: 8)
                 Button { showSettings.toggle() } label: { Image(systemName: "slider.horizontal.3") }
                     .popover(isPresented: $showSettings) { SettingsPopover().padding(14).frame(width: 300) }
@@ -616,7 +633,7 @@ private struct PaletteView: View {
                                     Image(systemName: c.symbol).frame(width: 18)
                                     Text(c.rawValue).lineLimit(1)
                                 }
-                                .frame(width: 104, alignment: .leading)
+                                .frame(width: 118, alignment: .leading)
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
@@ -625,7 +642,7 @@ private struct PaletteView: View {
                         }
                     }
                 }
-                .frame(width: 128)
+                .frame(width: 142)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(shownItems) { item in
@@ -636,13 +653,17 @@ private struct PaletteView: View {
                                 Text(item.title).font(.caption2)
                             }
                             .frame(width: 84, height: 82)
-                            .background(editor.held?.kind == item.kind ? Color.accentColor.opacity(0.3) : Color.primary.opacity(0.06),
+                            .background(chosen(item) ? Color.accentColor.opacity(0.3) : Color.primary.opacity(0.06),
                                         in: RoundedRectangle(cornerRadius: 10))
                             .contentShape(RoundedRectangle(cornerRadius: 10))
-                            .onTapGesture { editor.held = editor.held?.kind == item.kind ? nil : item }
+                            .onTapGesture {
+                                if item.category == .folders { editor.pickFolderTheme(item.kind); return } // not placed: worn by the folders
+                                editor.held = editor.held?.kind == item.kind ? nil : item
+                            }
                             .gesture(DragGesture(minimumDistance: 4) // drag it out onto the desktop
                                 .onChanged { _ in editor.dragFromPalette(item) }
-                                .onEnded { _ in editor.dropFromPalette() })
+                                .onEnded { _ in editor.dropFromPalette() },
+                                     including: item.category == .folders ? .none : .all)
                         }
                     }
                 }

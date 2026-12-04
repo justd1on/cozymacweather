@@ -22,7 +22,7 @@ struct Decoration: Codable, Identifiable, Equatable {
 
 /// Everything the user set up for one theme. Saved per theme, so switching back restores it exactly.
 struct ThemeConfig: Codable, Equatable {
-    enum CodingKeys: String, CodingKey { case intensity, wind, accumulation, melting, christmasFrame, shovellers, frost, snowInFront, world, decorations, storms, rust, grass, eggHunt, cupid, bats, spooks, cobwebs, leprechaun, gulls }
+    enum CodingKeys: String, CodingKey { case intensity, wind, accumulation, melting, christmasFrame, shovellers, frost, snowInFront, world, decorations, storms, rust, grass, eggHunt, cupid, bats, spooks, cobwebs, leprechaun, gulls, folderTheme }
 
     var intensity = 0.5
     var wind = 0.15
@@ -42,6 +42,9 @@ struct ThemeConfig: Codable, Equatable {
     var cobwebs = true         // Halloween: cobwebs in the corners of windows and widgets
     var leprechaun = true      // St. Patrick's: rainbows and the leprechaun now and then
     var gulls = true           // Summer: seagulls gliding over now and then
+    /// Folder Themes: the picture every folder on the Desktop wears while this theme plays (a sprite path,
+    /// "folders/xmas_gift"); nil = the normal folders.
+    var folderTheme: String?
     /// Everything placed in this theme's world (Theme Studio).
     var world: [WorldObject] = []
 
@@ -58,6 +61,7 @@ struct ThemeConfig: Codable, Equatable {
         try c.encode(grass, forKey: .grass); try c.encode(eggHunt, forKey: .eggHunt); try c.encode(cupid, forKey: .cupid)
         try c.encode(bats, forKey: .bats); try c.encode(spooks, forKey: .spooks); try c.encode(cobwebs, forKey: .cobwebs)
         try c.encode(leprechaun, forKey: .leprechaun); try c.encode(gulls, forKey: .gulls)
+        try c.encodeIfPresent(folderTheme, forKey: .folderTheme)
     }
 
     /// Missing keys keep their defaults, so setups saved by older versions still load.
@@ -82,6 +86,7 @@ struct ThemeConfig: Codable, Equatable {
         cobwebs = try c.decodeIfPresent(Bool.self, forKey: .cobwebs) ?? d.cobwebs
         leprechaun = try c.decodeIfPresent(Bool.self, forKey: .leprechaun) ?? d.leprechaun
         gulls = try c.decodeIfPresent(Bool.self, forKey: .gulls) ?? d.gulls
+        folderTheme = try c.decodeIfPresent(String.self, forKey: .folderTheme)
         if let world = try c.decodeIfPresent([WorldObject].self, forKey: .world) {
             self.world = world
         } else { // setups from before the world: flat decorations become free-standing objects

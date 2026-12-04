@@ -85,6 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         }
         WallpaperManager.prewarmThumbnails()
         WallpaperManager.protectOnExit()
+        FolderThemer.start() // Folder Themes: the Desktop's folders follow the theme (normal ones back from a crash)
 
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         statusItem.autosaveName = "CozyMacWeather"
@@ -235,6 +236,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// Quitting gives the user their own wallpaper back.
     func applicationWillTerminate(_ notification: Notification) {
         if WeatherSettings.shared.changesWallpaper { WallpaperManager.restoreOriginal() } // (off: we never changed it)
+        FolderThemer.restoreNow() // and their normal folders
     }
 
     /// Launching the app again (Finder, Spotlight, Launchpad) while it already runs brings its window back.

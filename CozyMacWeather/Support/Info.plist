@@ -37,6 +37,8 @@
 	<string>https://www.cozymacweather.com/updates.json</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Folder Themes: CozyMacWeather dresses the folders on your Desktop in the style you pick in Theme Studio, and gives them their normal look back when the theme stops.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
