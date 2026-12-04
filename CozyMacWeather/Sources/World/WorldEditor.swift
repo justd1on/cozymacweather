@@ -576,6 +576,8 @@ private struct PaletteView: View {
     var body: some View {
         VStack(spacing: 8) {
             HStack(spacing: 10) {
+                Image(systemName: "line.3.horizontal").foregroundStyle(.secondary)
+                    .help("Drag the palette to move it anywhere")
                 Image(systemName: editor.theme?.symbol ?? "snowflake").foregroundStyle(.tint)
                 Text("\(editor.theme?.title ?? "") — Theme Studio").font(.headline)
                     .lineLimit(1).fixedSize() // never cut short: the hint has its own line below
@@ -652,9 +654,20 @@ private struct PaletteView: View {
         .controlSize(.small)
         .padding(12)
         .frame(width: WorldEditor.paletteSize.width, height: WorldEditor.paletteSize.height)
+        .background(PaletteMover()) // its empty parts (title, hint, background) move it; buttons and things stay clickable
         .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(.white.opacity(0.15)))
     }
+}
+
+/// Grabbing the palette anywhere that isn't a control drags the whole panel (it's borderless, so it has no title bar).
+private struct PaletteMover: NSViewRepresentable {
+    final class Handle: NSView {
+        override func mouseDown(with event: NSEvent) { window?.performDrag(with: event) }
+        override var mouseDownCanMoveWindow: Bool { true }
+    }
+    func makeNSView(context: Context) -> Handle { Handle() }
+    func updateNSView(_ nsView: Handle, context: Context) {}
 }
 
 /// The theme's settings, live while editing.
