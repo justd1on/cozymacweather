@@ -243,9 +243,12 @@ final class CharacterEngine {
             guard let st = plowState[spot.id], let s = bins.surfaces[st.surface] else { return nil }
             let x = s.origin.x + st.dx
             let bob = abs(sin(clock * 14 + Float(abs(spot.id.hashValue % 10)))) * 0.6
-            // Its wheels run on the scraped surface (what's under the plow is cleared), the beacon blinks.
+            // Its wheels run on the scraped surface (what's under the plow is cleared), the beacon blinks. It's set
+            // 1.5 of its 40 units into the ground: only a hairline of a round wheel's bottom shows at this size, so
+            // otherwise the wheels look lifted off it; the blade's flat bottom is drawn that much higher, on the ground.
+            let sink = 1.5 * spot.height / 40
             return ActorSprite(id: 700_000 + abs(spot.id.hashValue % 99_000), sprite: "xmas/snowplow_\(Int(clock * 3) % 2)",
-                               bottom: [x, s.base(at: x) + bob], scale: spot.height / 120, flip: st.dir < 0, host: spot.id)
+                               bottom: [x, s.base(at: x) + bob - sink], scale: spot.height / 120, flip: st.dir < 0, host: spot.id)
         }
     }
 

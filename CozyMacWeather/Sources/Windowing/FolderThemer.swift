@@ -32,8 +32,9 @@ enum FolderThemer {
         worker.sync(style: style, picture: style.flatMap { AppResource.url("Sprites/\($0).png") })
     }
 
-    /// Quitting: the normal folders come back before the app is gone.
-    static func restoreNow() { worker.restoreNow() }
+    /// Quitting: the normal folders come back before the app is gone — those this app dressed, or any left over
+    /// when the other version isn't running (it may have dressed them itself, and shares the record).
+    static func restoreNow() { worker.restoreNow(onlyMine: AppIdentity.otherRunning) }
 }
 
 /// The file work, off the main thread (making an icon for each folder takes a moment).
@@ -47,7 +48,12 @@ final class FolderWorker: @unchecked Sendable {
 
     func sync(style: String?, picture: URL?) { queue.async { self.run(style, picture) } }
     func restoreLeftovers() { queue.async { Self.restoreAll() } }
-    func restoreNow() { queue.sync { Self.restoreAll(); self.applied = nil } }
+    func restoreNow(onlyMine: Bool) {
+        queue.sync {
+            guard applied != nil || !onlyMine else { return } // never dressed anything here: not ours to undo
+            Self.restoreAll(); applied = nil
+        }
+    }
 
     private func run(_ style: String?, _ picture: URL?) {
         if style != applied {

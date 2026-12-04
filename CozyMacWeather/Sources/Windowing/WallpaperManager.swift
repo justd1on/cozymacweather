@@ -111,7 +111,7 @@ enum WallpaperManager {
         for sig in [SIGINT, SIGTERM, SIGHUP, SIGQUIT] { signal(sig, SIG_IGN) } // Ctrl+C reaches us too: outlive the app
         while kill(pid, 0) == 0 || errno == EPERM { usleep(500_000) }
         if NSScreen.screens.contains(where: showsTheme(on:)), !AppIdentity.otherRunning { restoreOriginal() } // (else: maybe its)
-        FolderWorker.restoreAll() // the Desktop's folders too (Folder Themes)
+        if !AppIdentity.otherRunning { FolderWorker.restoreAll() } // the Desktop's folders too (else: maybe the other's)
         exit(0)
     }
 

@@ -213,8 +213,11 @@ def snowplow():
         box(d, -11, 9, 5, 4.5, 1.5, (178, 217, 247, 255))
         disc(d, -13, 17.3, 2.6, beacon)
         box(d, 22, -7, 3, 2.5, 0, (115, 120, 128, 255))
-        box(d, 30, -8, 4, 11, 1.5, (242, 107, 20, 255))
-        box(d, 30, -8, 4, 1.2, 0, (40, 40, 40, 220))
+        # The blade's flat bottom sits a little above the wheels' lowest point: the app sets the plow that much into
+        # the ground, so the round wheels visibly touch it (only a hairline of a wheel's bottom shows at this size)
+        # and the blade rests right on it.
+        box(d, 30, -7, 4, 11, 1.5, (242, 107, 20, 255))
+        box(d, 30, -7, 4, 1.2, 0, (40, 40, 40, 220))
         for wx in (-20, 10):
             disc(d, wx, -13, 6.5, (31, 31, 31, 255)); disc(d, wx, -13, 2.5, (140, 140, 140, 255))
         save(img, f"snowplow_{frame}")

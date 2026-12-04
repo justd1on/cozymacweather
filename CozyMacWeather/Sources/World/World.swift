@@ -390,6 +390,8 @@ enum WorldArt {
         } else if isIsland(kind) { // the middle of its top
             let l = anchors["surface_left"] ?? .zero, r = anchors["surface_right"] ?? CGPoint(x: 1, y: 0)
             base = CGPoint(x: (l.x + r.x) / 2, y: (l.y + r.y) / 2)
+        } else if kind == snowplow {
+            base = CGPoint(x: 0.5, y: 1.5 / 40) // set into the ground a little, so its round wheels touch it (as it drives)
         } else {
             base = CGPoint(x: 0.5, y: 0.02)
         }
