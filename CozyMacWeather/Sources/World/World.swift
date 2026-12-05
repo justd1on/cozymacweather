@@ -27,6 +27,13 @@ struct WorldAnchor: Codable, Equatable {
     var screen: String
     var x: Double              // position along the surface, 0…1 (free: fraction of the screen width)
     var y: Double = 0          // free only: fraction of the screen height (a hanging lamp: −1, it hangs from above)
+    /// The Dock: points from its left end, or from its right end (one of the two, the nearer). The Dock grows and
+    /// shrinks with the apps that are open, so a fraction of its width drifts; this keeps things over the same
+    /// icons. Nil for both (older scenes): `x` alone.
+    var dockLeft: Double?
+    var dockRight: Double?
+    /// A window: where it was ("@WxH@midX,top", like a widget's key): with several windows of one app, the nearest.
+    var near: String?
 }
 
 enum WorldCategory: String, CaseIterable, Identifiable {
@@ -467,6 +474,38 @@ struct WorldSurface {
 
     func y(at x: CGFloat) -> CGFloat { point(at: fraction(of: x)).y }
 
+    /// Where on this surface an anchor is (on the Dock: kept from its nearer end).
+    func point(for a: WorldAnchor) -> CGPoint {
+        if case .dock = kind {
+            if let d = a.dockLeft { return point(at: fraction(of: from.x + d)) }
+            if let d = a.dockRight { return point(at: fraction(of: to.x - d)) }
+        }
+        return point(at: a.x)
+    }
+
+    /// The anchor for a spot at `x` on this surface.
+    func anchor(at x: CGFloat, screen: String, y: Double = 0) -> WorldAnchor {
+        var a = WorldAnchor(kind: anchorKind, key: key, screen: screen, x: fraction(of: x), y: y)
+        switch kind {
+        case .dock:
+            let left = max(x - from.x, 0), right = max(to.x - x, 0)
+            if left <= right { a.dockLeft = Double(left) } else { a.dockRight = Double(right) }
+        case .window(let w): a.near = Self.widgetKey(w.frame)
+        default: break
+        }
+        return a
+    }
+
+    /// A key's size and spot (see `widgetKey`).
+    static func parseKey(_ key: String) -> (size: CGSize, spot: CGPoint)? {
+        let fields = key.split(separator: "@")
+        guard key.hasPrefix("@"), fields.count == 2 else { return nil }
+        let size = fields[0].split(separator: "x").compactMap { Double($0) }
+        let spot = fields[1].split(separator: ",").compactMap { Double($0) }
+        guard size.count == 2, spot.count == 2 else { return nil }
+        return (CGSize(width: size[0], height: size[1]), CGPoint(x: spot[0], y: spot[1]))
+    }
+
     /// "@164x164@626,832": a widget's size, then where it was (moved, it's still found by its size).
     static func widgetKey(_ f: CGRect) -> String { "@\(Int(f.width))x\(Int(f.height))@\(Int(f.midX)),\(Int(f.maxY))" }
 
@@ -483,7 +522,9 @@ struct WorldSurface {
     var key: String {
         switch kind {
         case .window(let w): w.owner
-        case .widget(let w): w.title.isEmpty ? Self.widgetKey(w.frame) : w.title // widgets often have no title: size and spot
+        // A widget by its size and spot, never its name: macOS shows window names only with Screen Recording allowed
+        // (so they come and go), and two widgets of one app share a name.
+        case .widget(let w): Self.widgetKey(w.frame)
         case .island(let id): id.uuidString
         default: ""
         }
@@ -630,7 +671,7 @@ struct WorldLayout {
             case .free:
                 base = CGPoint(x: a.x * screen.frame.width, y: a.y * screen.frame.height)
             case .dock:
-                if let s = surfaces.first(where: { if case .dock = $0.kind { true } else { false } }) { base = s.point(at: a.x); layer = .dock }
+                if let s = surfaces.first(where: { if case .dock = $0.kind { true } else { false } }) { base = s.point(for: a); layer = .dock }
                 else if let s = surfaces.first(where: { if case .floor = $0.kind { true } else { false } }) {
                     base = s.point(at: Self.dockToFloor(a.x, screen: screen.frame)) // Dock hidden: on the ground below it
                 }
@@ -711,20 +752,44 @@ struct WorldLayout {
         case .dock, .floor: return surfaces.first { $0.anchorKind == a.kind }
         case .free, .icon: return nil
         default:
-            if let exact = surfaces.first(where: { $0.anchorKind == a.kind && $0.key == a.key }) { return exact }
-            guard a.kind == .widget, a.key.hasPrefix("@") else { return nil }
-            let fields = a.key.split(separator: "@")
-            guard fields.count == 2 else { return nil }
-            let size = fields[0].split(separator: "x").compactMap { Double($0) }
-            let spot = fields[1].split(separator: ",").compactMap { Double($0) }
-            guard size.count == 2, spot.count == 2 else { return nil }
+            let same = surfaces.filter { $0.anchorKind == a.kind && $0.key == a.key }
+            if same.count > 1, let hint = a.near.flatMap(WorldSurface.parseKey) { // several windows of one app: where it was
+                return same.min { distance($0, hint.spot) < distance($1, hint.spot) }
+            }
+            if let first = same.first { return first }
+            guard a.kind == .widget else { return nil }
+            guard let (size, spot) = WorldSurface.parseKey(a.key) else { // older scenes: a widget by its name
+                return surfaces.first { if case .widget(let w) = $0.kind { w.title == a.key } else { false } }
+            }
             // The same-sized widget nearest to where it was (it may have been moved since).
-            return surfaces.compactMap { s -> (WorldSurface, Double)? in
-                guard case .widget(let w) = s.kind, abs(Double(w.frame.width) - size[0]) < 3,
-                      abs(Double(w.frame.height) - size[1]) < 3 else { return nil }
-                return (s, hypot(Double(w.frame.midX) - spot[0], Double(w.frame.maxY) - spot[1]))
-            }.min { $0.1 < $1.1 }?.0
+            return surfaces.filter { s in
+                guard case .widget(let w) = s.kind else { return false }
+                return abs(w.frame.width - size.width) < 3 && abs(w.frame.height - size.height) < 3
+            }.min { distance($0, spot) < distance($1, spot) }
         }
+    }
+
+    /// How far a window's or widget's top middle is from `spot` (global points).
+    private func distance(_ s: WorldSurface, _ spot: CGPoint) -> CGFloat {
+        switch s.kind {
+        case .window(let w), .widget(let w): return hypot(w.frame.midX - spot.x, w.frame.maxY - spot.y)
+        default: return .greatestFiniteMagnitude
+        }
+    }
+
+    /// The same spot, kept the current way (saving): older scenes kept the Dock as a fraction of its width, widgets
+    /// by name and windows by their app alone.
+    func refreshed(_ a: WorldAnchor) -> WorldAnchor {
+        guard a.screen == screenName else { return a }
+        let old: Bool
+        switch a.kind {
+        case .dock: old = a.dockLeft == nil && a.dockRight == nil
+        case .widget: old = !a.key.hasPrefix("@")
+        case .window: old = a.near == nil
+        default: old = false
+        }
+        guard old, let s = surface(for: a) else { return a }
+        return s.anchor(at: s.point(at: a.x).x, screen: a.screen, y: a.y)
     }
 
     /// Where an end of a string of lights is tied (display-local), and the windows that hide it.
@@ -742,7 +807,7 @@ struct WorldLayout {
             case .dock: layer = .dock
             default: layer = .back
             }
-            return (s.point(at: a.x), layer)
+            return (s.point(for: a), layer)
         }
     }
 

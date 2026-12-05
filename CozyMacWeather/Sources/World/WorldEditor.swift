@@ -86,12 +86,26 @@ final class WorldEditor {
 
     func save() {
         guard let theme else { return }
+        refreshAnchors()
         ThemeStore.shared.save(draft, for: theme)
         saved = draft
         // Opened from a preset: the preset keeps up too (its scene, picture and backgrounds).
         if let preset, PresetStore.shared.preset(preset)?.theme == theme.rawValue {
             PresetStore.shared.update(preset, config: draft, layout: layouts[(NSScreen.main ?? NSScreen.screens[0]).localizedName])
         }
+    }
+
+    /// Spots from older scenes are kept the current way, as they are seen now, so they stay put from now on: the
+    /// Dock from its nearer end (not a fraction of its width, which changes with the apps open), widgets by size
+    /// and place (not their name), windows also by where they were.
+    private func refreshAnchors() {
+        var world = draft.world
+        for i in world.indices {
+            guard let layout = layouts[world[i].anchor.screen] else { continue }
+            world[i].anchor = layout.refreshed(world[i].anchor)
+            if let b = world[i].anchor2 { world[i].anchor2 = layout.refreshed(b) }
+        }
+        if world != draft.world { draft.world = world }
     }
 
     /// The preset being edited (opened from the Dashboard or the studio's Presets menu, or just saved as one): saving
@@ -133,6 +147,7 @@ final class WorldEditor {
     @discardableResult
     func saveAsPreset(named name: String) -> Bool {
         guard let theme else { return false }
+        refreshAnchors()
         let screen = (NSScreen.main ?? NSScreen.screens[0]).localizedName
         guard let id = PresetStore.shared.save(name: name, theme: theme, config: draft, layout: layouts[screen]) else { return false }
         preset = id
@@ -205,7 +220,7 @@ final class WorldEditor {
         if WorldArt.isHanging(kind) { // a folder near the pointer; else the widget or window above it; else the screen's top
             if let f = Self.folder(near: p, in: layout) { return WorldAnchor(kind: .icon, key: f.name, screen: screen.localizedName, x: 0) }
             if let s = Self.underside(above: p, in: layout) {
-                return WorldAnchor(kind: s.anchorKind, key: s.key, screen: screen.localizedName, x: s.fraction(of: p.x), y: -1)
+                return s.anchor(at: p.x, screen: screen.localizedName, y: -1)
             }
             return WorldAnchor(kind: .free, screen: screen.localizedName, x: Double(p.x / size.width), y: -1)
         }
@@ -221,7 +236,7 @@ final class WorldEditor {
         guard let surface = near else {
             return WorldAnchor(kind: .free, screen: screen.localizedName, x: Double(p.x / size.width), y: Double(p.y / size.height))
         }
-        return WorldAnchor(kind: surface.anchorKind, key: surface.key, screen: screen.localizedName, x: surface.fraction(of: p.x))
+        return surface.anchor(at: p.x, screen: screen.localizedName)
     }
 
     // MARK: Layers
@@ -344,7 +359,7 @@ final class WorldEditor {
             case .island: label = "Flying island"
             case .floor: label = "Screen bottom"
             }
-            return (WorldAnchor(kind: s.anchorKind, key: s.key, screen: name, x: f), s.point(at: f), label)
+            return (s.anchor(at: p.x, screen: name), s.point(at: f), label)
         }
         var q = p, label: String?
         if p.x < 22 { q.x = 0; label = "Screen edge" } else if p.x > size.width - 22 { q.x = size.width; label = "Screen edge" }
@@ -562,7 +577,7 @@ private final class EditorCanvas: NSView {
             }
             if !WorldArt.isIsland(item.kind), !lamp,
                let a = editor.anchor(for: item.kind, at: p, in: layout, screen: screen), a.kind != .free,
-               let s = layout.surface(for: a) { base = s.point(at: a.x) } // snaps onto the surface it's near
+               let s = layout.surface(for: a) { base = s.point(for: a) } // snaps onto the surface it's near
             let r = CGRect(x: base.x - size.width * art.base.x, y: base.y - size.height * art.base.y, width: size.width, height: size.height)
             ctx.setAlpha(0.7); ctx.draw(art.image, in: r); ctx.setAlpha(1)
         }

@@ -95,6 +95,7 @@ final class CharacterEngine {
         var phase: Float = 0      // walk cycle
         var house: UUID?          // the house this character is heading into (or is in)
         var person: UUID?         // placed in Theme Studio (not one of the theme's own two shovellers)
+        var size: Float = 1       // made bigger or smaller in Theme Studio
         var load: Float = 0       // snow on the shovel
         var facing: Float = 1     // as drawn: follows `dir` through a quick card-flip turn
         var blink: Float = 0, nextBlink: Float = .random(in: 1...4)
@@ -164,6 +165,7 @@ final class CharacterEngine {
         let surface: SurfaceID?   // nil: put in mid-air, it falls to whatever is below
         let x: Float
         var y: Float = 0
+        var size: Float = 1       // its height in Theme Studio against the usual one
     }
     var people: [PersonSpot] = []
 
@@ -390,6 +392,9 @@ final class CharacterEngine {
         #endif
         let ids = Set(placed.map(\.id))
         walkers.removeAll { w in w.person.map { !ids.contains($0) && grab?.id != w.id } ?? false }
+        for i in walkers.indices { // resized in Theme Studio while out
+            if let id = walkers[i].person, let spot = placed.first(where: { $0.id == id }) { walkers[i].size = spot.size }
+        }
         for spot in placed where !walkers.contains(where: { $0.person == spot.id }) {
             guard let surface = spot.surface else { // in mid-air: falls from there
                 guard WindowTracker.shared.generation > 0, bins.surfaces[.floor] != nil else { continue }
@@ -398,12 +403,14 @@ final class CharacterEngine {
                 w.state = .falling
                 w.fallTop = spot.y
                 w.person = spot.id
+                w.size = spot.size
                 walkers.append(w)
                 continue
             }
             guard let s = bins.surfaces[surface], s.present else { continue } // e.g. an island's first frame
             spawn(spot.santa ? .santa : spot.style == .man ? .man : .woman, on: surface, dx: spot.x - s.origin.x)
             walkers[walkers.count - 1].person = spot.id
+            walkers[walkers.count - 1].size = spot.size
             walkers[walkers.count - 1].home = spot.x - s.origin.x
         }
 
@@ -505,14 +512,14 @@ final class CharacterEngine {
                 let target = ls.dx - lead.dir * 13 * Self.puppetScale
                 let step = max(min(target - support.dx, speed * 1.6 * dt), -speed * 1.6 * dt)
                 support.dx += step
-                w.phase += abs(step) / (Self.stride * Self.puppetScale)
+                w.phase += abs(step) / (Self.stride * Self.puppetScale * w.size)
                 w.timer = max(w.timer, 1)
             } else if w.partner != nil {
                 w.partner = nil
             } else if !turning || w.kind == .santa {
                 support.dx += w.dir * speed * dt
                 // Feet step exactly as far as the body moves: no sliding.
-                w.phase += speed * dt / (Self.stride * (w.kind == .santa ? 1 : Self.puppetScale))
+                w.phase += speed * dt / (Self.stride * (w.kind == .santa ? 1 : Self.puppetScale * w.size))
             }
             let margin: Float = 18
             if support.dx < margin { support.dx = margin; w.dir = 1 }
@@ -1228,7 +1235,7 @@ final class CharacterEngine {
         for w in walkers {
             guard case .chatting(let t) = w.state, (Int(t / 1.25) % 2 == 0) == (w.kind == .man), t < Self.chatTime - 0.3 else { continue }
             let dots = 1 + Int(t * 3) % 3
-            let k = Self.puppetScale
+            let k = Self.puppetScale * w.size
             out.append(ActorSprite(id: 800_000 + w.id, sprite: "xmas/speech_\(dots)",
                                    bottom: w.pos + [w.dir * 14 * k, 64 * k], scale: 0.24, flip: w.dir < 0,
                                    host: nil))
@@ -1380,6 +1387,7 @@ final class CharacterEngine {
         pose.blink = w.blink > 0 ? 1 : 0
         if case .dazed = w.state { pose.blink = 1 } // seeing stars
         frame.pose = pose
+        frame.scale *= w.size
         return frame
     }
 
@@ -1402,7 +1410,7 @@ final class CharacterEngine {
     private func hit(_ w: Walker, _ p: SIMD2<Float>) -> Bool {
         guard w.kind != .santa else { return sprite(for: w).contains(p) }
         let d = p - w.pos
-        let k = Self.puppetScale
+        let k = Self.puppetScale * w.size
         // Hidden behind a window in front of what it stands on: the click belongs to that window.
         if let sup = w.support, sup.id != .floor, let s = bins.surfaces[sup.id], let b = s.bin(at: w.pos.x), !s.visible[b] {
             return false
@@ -1443,7 +1451,7 @@ final class CharacterEngine {
             default: name = "santa/santa_walk_0"
             }
         }
-        return ActorSprite(id: w.id, sprite: name, bottom: w.pos + [0, bob - 3], scale: scale, flip: flip, rotation: rotation)
+        return ActorSprite(id: w.id, sprite: name, bottom: w.pos + [0, bob - 3], scale: scale * w.size, flip: flip, rotation: rotation)
     }
 
     // MARK: Mouse

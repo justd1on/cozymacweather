@@ -174,11 +174,13 @@ final class CharacterWindow: ClickThroughWindow {
             let santa = p.object.kind == WorldArt.santa
             if santa, !WeatherSettings.shared.santaUnlocked { return nil } // locked again: he has to be earned first
             guard let style = santa ? .man : WorldArt.personStyle(p.object.kind) else { return nil }
+            // Made bigger or smaller in Theme Studio: the character is drawn that much bigger or smaller.
+            let size = Float(p.object.height / (santa ? 60 : 50))
             if p.object.anchor.kind == .free { // put in mid-air
-                return CharacterEngine.PersonSpot(id: p.object.id, style: style, santa: santa, surface: nil, x: Float(p.base.x), y: Float(p.base.y))
+                return CharacterEngine.PersonSpot(id: p.object.id, style: style, santa: santa, surface: nil, x: Float(p.base.x), y: Float(p.base.y), size: size)
             }
             guard let surface = surfaceID(of: p) else { return nil }
-            return CharacterEngine.PersonSpot(id: p.object.id, style: style, santa: santa, surface: surface, x: Float(p.base.x))
+            return CharacterEngine.PersonSpot(id: p.object.id, style: style, santa: santa, surface: surface, x: Float(p.base.x), size: size)
         }
     }
 
