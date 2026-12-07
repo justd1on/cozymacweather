@@ -8,7 +8,8 @@ type LicenseKey = { key?: string; display_key?: string; customer_id?: string; st
 export async function licenseFor(checkoutId: string): Promise<string | null> {
   const token = process.env.POLAR_ACCESS_TOKEN;
   if (!token || !/^[\w-]{8,80}$/.test(checkoutId)) return null;
-  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json" };
+  // Pinned so Polar's default-version switches can't change the responses under us (bump when Polar retires it).
+  const headers = { Authorization: `Bearer ${token}`, Accept: "application/json", "Polar-Version": "2026-10" };
   try {
     const checkout: Checkout = await fetch(`${API}/v1/checkouts/${checkoutId}`, { headers, cache: "no-store" }).then((r) => r.json());
     if (!checkout.customer_id || !["succeeded", "confirmed"].includes(checkout.status ?? "")) return null;

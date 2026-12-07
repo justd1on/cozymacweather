@@ -50,7 +50,7 @@ async function all<T>(path: string, params: Record<string, string>): Promise<T[]
   const items: T[] = [];
   for (let page = 1; page <= 50; page++) {
     const query = new URLSearchParams({ organization_id: ORG, limit: "100", page: String(page), ...params });
-    const r = await fetch(`${API}/v1/${path}/?${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
+    const r = await fetch(`${API}/v1/${path}/?${query}`, { headers: { Authorization: `Bearer ${token}`, "Polar-Version": "2026-10" }, cache: "no-store" });
     if (!r.ok) throw new Error(`Polar ${path}: HTTP ${r.status} (does the token have ${path}:read?)`);
     const body: { items?: T[]; pagination?: { max_page?: number } } = await r.json();
     items.push(...(body.items ?? []));
