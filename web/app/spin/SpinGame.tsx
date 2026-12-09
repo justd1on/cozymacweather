@@ -6,7 +6,7 @@ import { spin, type SpinResult } from "./actions";
 import { PEGS_PER_SLICE, drawWheel, restAngle } from "./wheelArt";
 import Celebration, { FamilyInfo, PrizeCard } from "./Celebration";
 
-type Won = { index: number; code: string };
+type Won = { index: number };
 type Phase = "ready" | "spinning" | "won" | "done" | "used" | "locked";
 
 const INSTAGRAM = "https://instagram.com/cozymacweather";
@@ -95,7 +95,7 @@ export default function SpinGame({ round, slices, initial, used, intro, details,
     try {
       if (localStorage.getItem("cmw_spun") !== round) return;
       const saved = JSON.parse(localStorage.getItem(`cmw_prize_${round}`) ?? "null") as Won | null;
-      if (saved && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < count && typeof saved.code === "string") {
+      if (saved && Number.isInteger(saved.index) && saved.index >= 0 && saved.index < count) {
         setWon(saved);
         setPhase("done");
         motion.current.angle = restAngle(saved.index, count);
@@ -155,8 +155,8 @@ export default function SpinGame({ round, slices, initial, used, intro, details,
             const turns = reduce ? 1 : 7;
             const to = m.angle + ((rest - (((m.angle % 360) + 360) % 360) + 360) % 360) + 360 * turns;
             main = { start: now, from: m.angle, to, duration: reduce ? 1600 : 7400 };
-            setWon({ index: r.index, code: r.code });
-            if (round) save(round, { index: r.index, code: r.code });
+            setWon({ index: r.index });
+            if (round) save(round, { index: r.index });
           }
         }
       } else if (main) {
@@ -246,14 +246,14 @@ export default function SpinGame({ round, slices, initial, used, intro, details,
         )}
         {error && <p className="mt-4 rounded-2xl border-2 border-[var(--ink)] bg-[#ffe9ef] px-4 py-2 text-sm font-semibold text-[var(--ink)]">{error}</p>}
         {phase === "done" && prize && won && (
-          <PrizeCard slice={prize} code={won.code}>
+          <PrizeCard slice={prize}>
             {!fresh && (
               <p className="mt-5 text-[15px] leading-snug text-[#3b3a52]">
                 You already used your spin for this drop! ❄️ Watch out for our next Reel on{" "}
                 <a href={INSTAGRAM} className="font-bold underline underline-offset-2">@cozymacweather</a> to unlock another spin.
               </p>
             )}
-            {fresh && <p className="mt-5 text-[13px] leading-snug text-[#5a5870]">Saved on this page — come back any time to see your code again.</p>}
+            {fresh && <p className="mt-5 text-[13px] leading-snug text-[#5a5870]">Saved on this page — come back any time to claim it.</p>}
           </PrizeCard>
         )}
         {phase === "used" && (
@@ -266,7 +266,7 @@ export default function SpinGame({ round, slices, initial, used, intro, details,
 
       <div className="spin-details">{details}</div>
 
-      {phase === "won" && prize && won && <Celebration slice={prize} code={won.code} onClose={close} />}
+      {phase === "won" && prize && won && <Celebration slice={prize} onClose={close} />}
     </div>
   );
 }

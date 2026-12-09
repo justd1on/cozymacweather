@@ -2,9 +2,9 @@
 import { cookies } from "next/headers";
 import { PRIZES } from "./prizes";
 import { spinCodes, usedUpCodes } from "./codes";
-import { FORCE, SPUN, cookieOptions, forcedPrize, prizeCookie, readSpin } from "./state";
+import { FORCE, SPUN, cookieOptions, forcedPrize, prizeCookie, prizeToken, readSpin } from "./state";
 
-export type SpinResult = { ok: true; index: number; code: string } | { ok: false; reason: "locked" | "used" | "empty" };
+export type SpinResult = { ok: true; index: number } | { ok: false; reason: "locked" | "used" | "empty" };
 
 /** The spin itself. The server picks the prize (weighted), so the browser can't choose its own slice; the wheel then
  * only animates to it. Prizes without a code, or whose code Polar has used up, are left out of the draw. */
@@ -36,6 +36,6 @@ export async function spin(): Promise<SpinResult> {
     jar.delete(FORCE);
   }
   jar.set(SPUN, state.round, cookieOptions(60));
-  jar.set(prizeCookie(state.round), pick.code, cookieOptions(60));
-  return { ok: true, index: pick.index, code: pick.code };
+  jar.set(prizeCookie(state.round), prizeToken(state.round, PRIZES[pick.index].id), cookieOptions(60));
+  return { ok: true, index: pick.index };
 }

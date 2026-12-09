@@ -16,21 +16,15 @@ export function spinCodes(): Map<string, string> {
   return codes;
 }
 
-/** The prize a code belongs to (index into PRIZES), or -1. */
-export function prizeForCode(code: string | undefined) {
-  if (!code) return -1;
-  const codes = spinCodes();
-  return PRIZES.findIndex((p) => codes.get(p.id) === code);
-}
+type Discount = { id?: string; code?: string | null; max_redemptions?: number | null; redemptions_count?: number | null; ends_at?: string | null };
+type Known = { at: number; byCode: Map<string, { id: string; usedUp: boolean }> };
+let known: Known | null = null;
 
-type Discount = { code?: string | null; max_redemptions?: number | null; redemptions_count?: number | null; ends_at?: string | null };
-let used: { at: number; codes: Set<string> } | null = null;
-
-/** Codes Polar won't take any more (all redemptions used, or past their end date), checked at most once a minute.
- * Needs POLAR_ACCESS_TOKEN with discounts:read; without it (or if Polar can't be reached) nothing counts as used up. */
-export async function usedUpCodes(): Promise<Set<string>> {
-  if (used && Date.now() - used.at < 60_000) return used.codes;
-  const codes = new Set<string>();
+/** Polar's discounts by code (upper case): their id, and whether Polar would still take them (redemptions left, not
+ * ended). Read at most once a minute. Needs POLAR_ACCESS_TOKEN with discounts:read; without it, nothing is known. */
+async function discounts(): Promise<Known["byCode"]> {
+  if (known && Date.now() - known.at < 60_000) return known.byCode;
+  const byCode: Known["byCode"] = new Map();
   const token = process.env.POLAR_ACCESS_TOKEN;
   if (token) {
     try {
@@ -44,13 +38,26 @@ export async function usedUpCodes(): Promise<Set<string>> {
       if (response.ok) {
         const list: { items?: Discount[] } = await response.json();
         for (const d of list.items ?? []) {
+          if (!d.code || !d.id) continue;
           const full = d.max_redemptions != null && (d.redemptions_count ?? 0) >= d.max_redemptions;
           const over = d.ends_at != null && Date.parse(d.ends_at) < Date.now();
-          if (d.code && (full || over)) codes.add(d.code.toUpperCase());
+          byCode.set(d.code.toUpperCase(), { id: d.id, usedUp: full || over });
         }
       }
     } catch {}
   }
-  used = { at: Date.now(), codes };
+  known = { at: Date.now(), byCode };
+  return byCode;
+}
+
+/** Codes Polar won't take any more; if Polar can't be asked, none (the wheel then draws from every prize). */
+export async function usedUpCodes(): Promise<Set<string>> {
+  const codes = new Set<string>();
+  for (const [code, d] of await discounts()) if (d.usedUp) codes.add(code);
   return codes;
+}
+
+/** Polar's id for a code, to apply it to a checkout without showing it. */
+export async function discountId(code: string) {
+  return (await discounts()).get(code.toUpperCase())?.id ?? null;
 }

@@ -1,8 +1,9 @@
+import { createHmac } from "node:crypto";
 import { cookies } from "next/headers";
-import { prizeForCode } from "./codes";
+import { PRIZES } from "./prizes";
 
 // Cookies of the giveaway. cmw_unlocked=<round> comes from the secret link (app/unlock-cmw8492x/route.ts);
-// after the spin, cmw_spun=<round> and cmw_prize_<round>=<the code won>.
+// after the spin, cmw_spun=<round> and cmw_prize_<round>=<prize id>.<signature>.
 export const UNLOCKED = "cmw_unlocked";
 export const SPUN = "cmw_spun";
 export const prizeCookie = (round: string) => `cmw_prize_${round}`;
@@ -39,16 +40,28 @@ export function forcedPrize(cookie: string | undefined) {
   return at > 0 && sameSecret(cookie.slice(0, at), key) ? cookie.slice(at + 1) : null;
 }
 
-export type SpinState = { round: string | null; used: boolean; won: { index: number; code: string } | null };
+export type SpinState = { round: string | null; used: boolean; won: { index: number } | null };
 
-/** Where this visitor stands. The prize cookie holds the code itself, not a slice number: a visitor who edits it can
- * only get back a code they already know, never look one up. */
+// The prize cookie names the prize, signed with a server secret, so editing it ("year"!) gets nothing. The discount
+// code itself never leaves the server: "Claim my discount" applies it to the checkout by its Polar id.
+const secret = () => process.env.SPIN_SECRET || process.env.POLAR_ACCESS_TOKEN || "cozymacweather-dev";
+const signature = (round: string, id: string) => createHmac("sha256", secret()).update(`${round}:${id}`).digest("base64url").slice(0, 32);
+export const prizeToken = (round: string, id: string) => `${id}.${signature(round, id)}`;
+
+function prizeFromToken(round: string, token: string | undefined) {
+  if (!token) return -1;
+  const dot = token.lastIndexOf(".");
+  const id = token.slice(0, dot);
+  if (dot <= 0 || !sameSecret(token.slice(dot + 1), signature(round, id))) return -1;
+  return PRIZES.findIndex((p) => p.id === id);
+}
+
+/** Where this visitor stands. */
 export async function readSpin(): Promise<SpinState> {
   const jar = await cookies();
   const round = cleanRound(jar.get(UNLOCKED)?.value);
   if (!round) return { round: null, used: false, won: null };
   if (jar.get(SPUN)?.value !== round) return { round, used: false, won: null };
-  const code = jar.get(prizeCookie(round))?.value;
-  const index = prizeForCode(code);
-  return { round, used: true, won: index >= 0 && code ? { index, code } : null };
+  const index = prizeFromToken(round, jar.get(prizeCookie(round))?.value);
+  return { round, used: true, won: index >= 0 ? { index } : null };
 }

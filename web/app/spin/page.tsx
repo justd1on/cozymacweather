@@ -67,7 +67,7 @@ function Intro({ unlocked }: { unlocked: boolean }) {
 
 const STEPS = [
   { art: "xmas-gift_red", title: "Spin", text: "One spin per Reel drop, and every slice wins something." },
-  { art: "santa-santa_ready", title: "Claim", text: "Press Claim my discount: your code is already filled in at checkout." },
+  { art: "santa-santa_ready", title: "Claim", text: "Press Claim my discount: your discount is already applied at checkout." },
   { art: "app-AppIcon", title: "Download & unlock", text: "Your key appears right after paying. Download the app on your Mac and unlock it with one click." },
 ];
 

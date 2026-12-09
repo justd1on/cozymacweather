@@ -61,8 +61,9 @@ export function CopyButton({ code, label = "Copy Code", className = "btn btn-gho
   );
 }
 
-/** The prize: code box, copy, and where to use it. Shared by the celebration and the "already spun" view. */
-export function PrizeCard({ slice, code, children }: { slice: Slice; code: string; children?: React.ReactNode }) {
+/** The prize and the way to it. Shared by the celebration and the "already spun" view. No code is shown: the
+ * checkout gets the discount straight from the server, so there is nothing to copy and pass around. */
+export function PrizeCard({ slice, children }: { slice: Slice; children?: React.ReactNode }) {
   return (
     <div className="card spin-prize w-full p-6 text-center sm:p-7">
       <p className="text-sm font-bold tracking-[0.18em] text-[#5a5870]">YOU WON</p>
@@ -70,16 +71,11 @@ export function PrizeCard({ slice, code, children }: { slice: Slice; code: strin
         {slice.title}
         {slice.plan === "family" && <> <FamilyInfo /></>}
       </h2>
-      <div className="spin-code mt-5">
-        <span className="text-xs font-bold tracking-[0.2em] text-[#5a5870]">YOUR CODE</span>
-        <code className="display block select-all whitespace-nowrap text-[clamp(1.1rem,6.2vw,2.25rem)] font-extrabold tracking-wide">{code}</code>
-      </div>
       <div className="mt-6 flex flex-col items-center gap-3">
         <a href="/spin/claim" className="btn">Claim my discount</a>
-        <CopyButton code={code} />
       </div>
       <p className="mt-4 text-[13px] leading-snug text-[#5a5870]">
-        The code is filled in for you at checkout. Right after paying you get your key and the download.
+        Your discount is already applied at checkout — it&apos;s tied to this spin, so only you can use it. Right after paying you get your key and the download.
       </p>
       {children}
     </div>
@@ -164,7 +160,7 @@ function Confetti({ reduce }: { reduce: boolean }) {
 }
 
 /** The win: dimmed night, turning golden rays, confetti, and the prize card springing in. */
-export default function Celebration({ slice, code, onClose }: { slice: Slice; code: string; onClose: () => void }) {
+export default function Celebration({ slice, onClose }: { slice: Slice; onClose: () => void }) {
   const [reduce] = useState(() => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -181,8 +177,8 @@ export default function Celebration({ slice, code, onClose }: { slice: Slice; co
       <Confetti reduce={reduce} />
       <div ref={box} className="spin-pop relative m-auto w-full max-w-md">
         <button type="button" onClick={onClose} aria-label="Close" className="spin-close">×</button>
-        <PrizeCard slice={slice} code={code}>
-          <p className="mt-5 text-[13px] leading-snug text-[#5a5870]">Saved on this page — come back any time to see your code again.</p>
+        <PrizeCard slice={slice}>
+          <p className="mt-5 text-[13px] leading-snug text-[#5a5870]">Saved on this page — come back any time to claim it.</p>
         </PrizeCard>
       </div>
     </div>,
