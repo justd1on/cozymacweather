@@ -7,7 +7,7 @@ import { PEGS_PER_SLICE, drawWheel, restAngle } from "./wheelArt";
 import Celebration, { FamilyInfo, PrizeCard } from "./Celebration";
 
 type Won = { index: number; code: string };
-type Phase = "ready" | "spinning" | "won" | "done" | "used";
+type Phase = "ready" | "spinning" | "won" | "done" | "used" | "locked";
 
 const INSTAGRAM = "https://instagram.com/cozymacweather";
 
@@ -36,9 +36,21 @@ function save(round: string, won: Won) {
   } catch {}
 }
 
-export default function SpinGame({ round, slices, initial, used }: { round: string; slices: Slice[]; initial: Won | null; used: boolean }) {
+type Props = {
+  round: string | null; // null: no unlock cookie (the wheel shows, locked, beside the "trying to bypass it?" card)
+  slices: Slice[];
+  initial: Won | null;
+  used: boolean;
+  intro: React.ReactNode; // the title and words above the button (left column)
+  details: React.ReactNode; // how it works, the prizes, questions (left column, below)
+  lockedCard?: React.ReactNode;
+};
+
+/** The whole giveaway: on wide screens the words scroll on the left while the big wheel stays put on the right;
+ * on phones everything is one column with the wheel under the title. */
+export default function SpinGame({ round, slices, initial, used, intro, details, lockedCard }: Props) {
   const count = slices.length;
-  const [phase, setPhase] = useState<Phase>(initial ? "done" : used ? "used" : "ready");
+  const [phase, setPhase] = useState<Phase>(!round ? "locked" : initial ? "done" : used ? "used" : "ready");
   const [won, setWon] = useState<Won | null>(initial);
   const [fresh, setFresh] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -78,6 +90,7 @@ export default function SpinGame({ round, slices, initial, used }: { round: stri
   // A spin from an earlier visit that this browser remembers (the cookies may be gone). Read after the first render,
   // so the page the server sent and the first page in the browser are the same (no hydration mismatch).
   useEffect(() => {
+    if (!round) return;
     if (initial) { save(round, initial); return; }
     try {
       if (localStorage.getItem("cmw_spun") !== round) return;
@@ -143,7 +156,7 @@ export default function SpinGame({ round, slices, initial, used }: { round: stri
             const to = m.angle + ((rest - (((m.angle % 360) + 360) % 360) + 360) % 360) + 360 * turns;
             main = { start: now, from: m.angle, to, duration: reduce ? 1600 : 7400 };
             setWon({ index: r.index, code: r.code });
-            save(round, { index: r.index, code: r.code });
+            if (round) save(round, { index: r.index, code: r.code });
           }
         }
       } else if (main) {
@@ -184,8 +197,10 @@ export default function SpinGame({ round, slices, initial, used }: { round: stri
   const close = useCallback(() => setPhase("done"), []);
 
   return (
-    <>
-      <div className={`spin-stage relative mx-auto ${pulse ? "spin-pulse" : ""}`}>
+    <div className="spin-layout">
+      <div className="spin-intro">{intro}</div>
+      <div className="spin-wheelcol">
+      <div className={`spin-stage relative mx-auto ${pulse ? "spin-pulse" : ""} ${phase === "locked" ? "spin-locked-wheel" : ""}`}>
         <div className="spin-post" aria-hidden />
         <div className="spin-mound" aria-hidden />
         <Image src="/art/xmas-gift_red.png" alt="" width={90} height={90} className="spin-gift" aria-hidden />
@@ -203,8 +218,8 @@ export default function SpinGame({ round, slices, initial, used }: { round: stri
             <div className="spin-shine" aria-hidden />
           </div>
           <svg className="spin-snowcap" viewBox="0 0 100 100" aria-hidden><path d={SNOW_CAP} /></svg>
-          <button type="button" className="spin-hub display" onClick={start} disabled={!ready} aria-label="Spin the wheel">
-            {phase === "done" || phase === "used" ? "✓" : "SPIN"}
+          <button type="button" className="spin-hub display" onClick={start} disabled={!ready} aria-label={phase === "locked" ? "The wheel is locked" : "Spin the wheel"}>
+            {phase === "locked" ? "🔒" : phase === "done" || phase === "used" ? "✓" : "SPIN"}
           </button>
           <div ref={pointer} className="spin-pointer" aria-hidden>
             <svg viewBox="0 0 60 84">
@@ -216,8 +231,10 @@ export default function SpinGame({ round, slices, initial, used }: { round: stri
           </div>
         </div>
       </div>
+      </div>
 
-      <div className="relative z-10 mx-auto mt-10 flex w-full max-w-md flex-col items-center px-5 text-center">
+      <div className="spin-controls">
+        {phase === "locked" && lockedCard}
         {(ready || phase === "spinning") && (
           <>
             <button type="button" className="btn spin-go" onClick={start} disabled={!ready}>
@@ -247,7 +264,9 @@ export default function SpinGame({ round, slices, initial, used }: { round: stri
         )}
       </div>
 
+      <div className="spin-details">{details}</div>
+
       {phase === "won" && prize && won && <Celebration slice={prize} code={won.code} onClose={close} />}
-    </>
+    </div>
   );
 }
