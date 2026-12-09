@@ -1,0 +1,149 @@
+/* Spin the Snow Wheel (/spin): the wheel on its stand, the fairy lights, and the win. */
+
+.spin-page { min-height: 100svh; }
+
+/* Fairy lights across the top of the page. */
+.spin-garland { position: absolute; inset: 0 0 auto 0; height: 64px; z-index: 20; pointer-events: none; }
+.spin-garland svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.spin-garland path { fill: none; stroke: #0b0f22; stroke-width: 2.5px; vector-effect: non-scaling-stroke; }
+.spin-light {
+  position: absolute; width: 11px; height: 16px; margin-left: -5.5px; margin-top: 1px;
+  border-radius: 50% 50% 50% 50% / 40% 40% 60% 60%; background: var(--c);
+  border: 2px solid var(--ink);
+  box-shadow: 0 0 10px 2px var(--c), 0 0 26px 6px color-mix(in srgb, var(--c) 45%, transparent);
+  animation: spin-twinkle 1.9s ease-in-out infinite;
+}
+.spin-light::before { content: ""; position: absolute; left: 50%; top: -6px; width: 7px; height: 6px; margin-left: -3.5px; background: #2b2f45; border: 1.5px solid var(--ink); border-radius: 2px; }
+@keyframes spin-twinkle { 0%, 100% { opacity: 1; filter: brightness(1.15); } 50% { opacity: .55; filter: brightness(.75); } }
+
+/* The wheel: --S is the whole frame. */
+.spin-stage { --S: min(90vw, 440px); width: var(--S); padding-bottom: calc(var(--S) * 0.22); }
+.spin-frame {
+  position: relative; width: var(--S); aspect-ratio: 1; border-radius: 50%; z-index: 2;
+  background:
+    radial-gradient(circle at 34% 28%, rgba(255, 255, 255, .28), transparent 38%),
+    repeating-conic-gradient(from 8deg, #8a4a22 0 7deg, #7a3f1c 7deg 13deg),
+    #7a3f1c;
+  border: 3px solid var(--ink);
+  box-shadow: 0 11px 0 #3b1e0e, 0 11px 0 3px var(--ink), 0 34px 70px rgba(0, 0, 18, .6), 0 0 90px rgba(255, 200, 90, .18);
+}
+/* The recess the wheel turns in. */
+.spin-frame::before {
+  content: ""; position: absolute; inset: 6.2%; border-radius: 50%;
+  background: #24120a; border: 3px solid var(--ink); box-shadow: inset 0 6px 14px rgba(0, 0, 0, .7);
+}
+.spin-wheel { position: absolute; inset: 7%; border-radius: 50%; }
+.spin-canvas { position: absolute; inset: 0; width: 100%; height: 100%; will-change: transform; filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .35)); }
+/* Fixed light over the turning wheel: the gloss stays put while the slices pass beneath it. */
+.spin-shine {
+  position: absolute; inset: 0; border-radius: 50%; pointer-events: none;
+  background:
+    radial-gradient(ellipse 46% 30% at 36% 24%, rgba(255, 255, 255, .42), rgba(255, 255, 255, 0) 70%),
+    radial-gradient(circle at 50% 50%, transparent 60%, rgba(10, 6, 30, .28) 100%);
+}
+
+.spin-bulb {
+  position: absolute; z-index: 3; width: calc(var(--S) * .034); aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; background: radial-gradient(circle at 35% 35%, #fff 0 18%, var(--c) 45%);
+  border: 2px solid var(--ink);
+  box-shadow: 0 0 8px 2px var(--c), 0 0 22px 5px color-mix(in srgb, var(--c) 50%, transparent);
+  animation: spin-twinkle 1.8s ease-in-out infinite;
+}
+.spin-snowcap { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.spin-snowcap path { fill: #f4f7ff; stroke: var(--ink); stroke-width: .7; stroke-linejoin: round; filter: drop-shadow(0 .6px 0 rgba(120, 150, 210, .9)); }
+
+.spin-hub {
+  position: absolute; z-index: 4; left: 50%; top: 50%; width: 27%; aspect-ratio: 1; transform: translate(-50%, -50%);
+  border-radius: 50%; border: 3px solid var(--ink); color: var(--ink);
+  font-size: calc(var(--S) * .062); font-weight: 800; letter-spacing: .02em; cursor: pointer;
+  background: radial-gradient(circle at 36% 30%, #fff6d2 0 10%, #ffc85a 42%, #d98a1f 88%, #a8661a 100%);
+  box-shadow: 0 6px 0 var(--ink), inset 0 -6px 0 rgba(150, 80, 10, .45), inset 0 4px 0 rgba(255, 255, 255, .6);
+  transition: transform .15s ease, box-shadow .15s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.spin-hub:not(:disabled):hover { transform: translate(-50%, -52%) scale(1.03); }
+.spin-hub:not(:disabled):active { transform: translate(-50%, -46%); box-shadow: 0 2px 0 var(--ink), inset 0 -4px 0 rgba(150, 80, 10, .45); }
+.spin-hub:not(:disabled) { animation: spin-breathe 2.4s ease-in-out infinite; }
+.spin-hub:disabled { cursor: default; }
+@keyframes spin-breathe { 0%, 100% { filter: brightness(1); } 50% { filter: brightness(1.12) drop-shadow(0 0 14px rgba(255, 200, 90, .8)); } }
+
+/* The flapper at the top, swinging on its gold bolt. */
+.spin-pointer {
+  position: absolute; z-index: 5; left: 50%; top: -1.6%; width: 11.5%;
+  transform: translateX(-50%); transform-origin: 50% 32%;
+  filter: drop-shadow(0 4px 0 rgba(0, 0, 0, .35));
+}
+.spin-pointer svg { display: block; width: 100%; height: auto; }
+
+/* The stand under the wheel. */
+.spin-post {
+  position: absolute; z-index: 1; left: 50%; top: calc(var(--S) * .8); width: 12%; height: calc(var(--S) * .4); transform: translateX(-50%);
+  background: linear-gradient(90deg, #5a2d12, #9a5a2c 45%, #6a3517);
+  border: 3px solid var(--ink); border-radius: 8px 8px 0 0;
+}
+.spin-mound {
+  position: absolute; z-index: 2; left: 50%; bottom: 0; width: 64%; height: calc(var(--S) * .12); transform: translateX(-50%);
+  background: radial-gradient(ellipse 60% 70% at 42% 25%, #ffffff, #dfe8ff 75%, #c9d6f7);
+  border: 3px solid var(--ink); border-radius: 50% 50% 16px 16px / 100% 100% 16px 16px;
+  box-shadow: 0 6px 0 var(--ink);
+}
+.spin-gift { position: absolute; z-index: 3; left: 17%; bottom: calc(var(--S) * .055); width: 15%; height: auto; transform: rotate(-8deg); filter: drop-shadow(0 3px 0 rgba(0, 0, 0, .3)); }
+
+.spin-go:disabled { opacity: .75; cursor: default; transform: none; }
+
+/* Landing: a little thump of the whole wheel and a warm flash. */
+.spin-pulse .spin-frame { animation: spin-thump .7s cubic-bezier(.2, .9, .3, 1.4); }
+.spin-pulse::after {
+  content: ""; position: absolute; left: 50%; top: calc(var(--S) / 2); width: calc(var(--S) * 1.6); aspect-ratio: 1; z-index: 0;
+  transform: translate(-50%, -50%); border-radius: 50%; pointer-events: none;
+  background: radial-gradient(circle, rgba(255, 210, 110, .55), transparent 60%);
+  animation: spin-flash .7s ease-out both;
+}
+@keyframes spin-thump { 0% { transform: scale(1); } 30% { transform: scale(1.045); } 100% { transform: scale(1); } }
+@keyframes spin-flash { from { opacity: 1; } to { opacity: 0; } }
+
+/* The prize card. */
+.spin-code {
+  border: 3px dashed var(--ink); border-radius: 18px; padding: .7rem 1rem .9rem;
+  background: repeating-linear-gradient(-45deg, #fff6dc 0 14px, #fff1cc 14px 28px);
+}
+
+/* The win. */
+.spin-celebrate { background: rgba(8, 12, 32, .72); backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); animation: spin-fade .35s ease-out both; }
+.spin-rays {
+  position: fixed; left: 50%; top: 50%; width: 170vmax; aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 200, 90, .30) 0 9deg, rgba(255, 200, 90, 0) 9deg 18deg);
+  -webkit-mask: radial-gradient(circle, #000 0, transparent 46%); mask: radial-gradient(circle, #000 0, transparent 46%);
+  animation: spin-turn 24s linear infinite;
+}
+.spin-glow { position: fixed; left: 50%; top: 50%; width: 120vmin; aspect-ratio: 1; transform: translate(-50%, -50%); pointer-events: none; background: radial-gradient(circle, rgba(255, 220, 140, .45), transparent 55%); }
+.spin-pop { animation: spin-spring .8s cubic-bezier(.2, 1.4, .35, 1) both; animation-delay: .1s; }
+.spin-close {
+  position: absolute; z-index: 2; right: -6px; top: -14px; width: 42px; height: 42px; border-radius: 50%;
+  background: var(--snow); color: var(--ink); border: 3px solid var(--ink); box-shadow: 0 4px 0 var(--ink);
+  font-size: 26px; line-height: 1; font-weight: 800; cursor: pointer;
+}
+@keyframes spin-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes spin-turn { to { transform: translate(-50%, -50%) rotate(360deg); } }
+@keyframes spin-spring { 0% { opacity: 0; transform: scale(.4) rotate(-8deg); } 60% { opacity: 1; transform: scale(1.06) rotate(1.5deg); } 100% { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .spin-light, .spin-bulb, .spin-hub:not(:disabled), .spin-rays, .spin-pulse .spin-frame { animation: none; }
+  .spin-pop { animation-duration: .01s; }
+}
+
+/* The "?" with the Family Pack explained. */
+.spin-info { position: relative; display: inline-block; vertical-align: middle; }
+.spin-info > button { display: inline-flex; align-items: center; cursor: help; font: inherit; color: inherit; background: none; border: 0; padding: 0; }
+.spin-q {
+  display: inline-grid; place-items: center; width: 1.45rem; height: 1.45rem; border-radius: 50%;
+  font-family: var(--font-display), cursive; font-size: .95rem; font-weight: 800; line-height: 1;
+  color: var(--ink); background: var(--lamp); border: 2.5px solid var(--ink); box-shadow: 0 2px 0 var(--ink);
+}
+.spin-tip {
+  position: absolute; z-index: 60; left: 50%; bottom: calc(100% + 10px); transform: translateX(-50%);
+  width: min(78vw, 290px); padding: .8rem 1rem; border-radius: 16px; text-align: left;
+  font-family: var(--font-body), system-ui, sans-serif; font-size: 14px; font-weight: 500; line-height: 1.45; letter-spacing: 0;
+  color: var(--ink); background: #fff6dc; border: 2.5px solid var(--ink); box-shadow: 0 5px 0 var(--ink);
+  animation: spin-fade .15s ease-out both;
+}
