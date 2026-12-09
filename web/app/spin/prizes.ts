@@ -1,7 +1,7 @@
 // The Spin the Wheel prizes (the Instagram giveaway at /spin). Edit freely: titles, weights, colours.
 //
 // The discount codes are NOT here: this repository is public. They come from the Vercel environment variable
-// SPIN_CODES, e.g. "p10=SNOW10-XXXXX,p20=SNOW20-XXXXX,…,family=SNOWFAMILY-XXXXX" (id=code, comma-separated).
+// SPIN_CODES, e.g. "p10=SNOW10XXXXX,p20=SNOW20XXXXX,…,family=SNOWFAMILYXXXXX" (id=code, comma-separated; Polar codes are letters and digits only).
 // A prize without a code there never comes up, so nobody wins a code that doesn't exist.
 // The codes stay on the server: the browser learns a code only by winning it.
 //

@@ -11,8 +11,8 @@ import { isActivePartner } from "../../partners/active";
 // checkout: the prize is the deal). They send buyers to
 // https://www.cozymacweather.com/thanks?checkout_id={CHECKOUT_ID}&from=spin  (the thanks page then leads with Download).
 // SPIN_CHECKOUT_URL / SPIN_FAMILY_CHECKOUT_URL (Vercel) override the links below.
-const CHECKOUT = "https://buy.polar.sh/polar_cl_imjRlMOWAk6OaBxzOjtyh30tiqxUJ1OfQeXfV28M2qb"; // TODO: the giveaway's own link
-const FAMILY_CHECKOUT = "https://buy.polar.sh/polar_cl_jysNTbfv1eRXec3JONOXj9tGj4NAbWIBKpQqN3Bxtwx"; // TODO: the giveaway's own link
+const CHECKOUT = "https://buy.polar.sh/polar_cl_vz821KdXB2anuLJ3iKDmigVNGs4JPB4YHqcnn3t3WQK"; // "Spin Unlimited"
+const FAMILY_CHECKOUT = "https://buy.polar.sh/polar_cl_Si8hp9BYaZ7IsBDQEHffpsrFNwJA4zsmi05vL4YbsZ3"; // "Spin Family"
 
 export async function GET() {
   const state = await readSpin();
