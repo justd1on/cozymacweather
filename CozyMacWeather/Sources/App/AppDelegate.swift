@@ -126,6 +126,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if !LicenseManager.shared.isPro { showUpgrade() }
 
         #if DEBUG
+        // Dev aid: `--open-preset <name> [--finish-after <s>]`: opens a saved scene in Theme Studio (the Dashboard
+        // minimised, as a person would), then leaves Theme Studio without saving to play the scene.
+        if let i = CommandLine.arguments.firstIndex(of: "--open-preset"), i + 1 < CommandLine.arguments.count,
+           let preset = PresetStore.shared.presets.first(where: { $0.name == CommandLine.arguments[i + 1] }) {
+            if CommandLine.arguments.contains("--santa-unlocked") { WeatherSettings.shared.santaUnlocked = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.upgrade?.orderOut(nil)
+                self?.open(preset)
+                // `--demo-cannons`: two cannons on the Dock, the first aimed into the second (in memory only).
+                if CommandLine.arguments.contains("--demo-cannons") {
+                    let editor = WorldEditor.shared
+                    let screen = NSScreen.main?.localizedName ?? ""
+                    let air = CommandLine.arguments.contains("--cannons-in-air") // (above Theme Studio's palette, to see them aimed)
+                    let a = WorldObject(kind: Cannon.kind, anchor: WorldAnchor(kind: air ? .free : .dock, screen: screen, x: 0.42, y: 0.42), height: 84)
+                    var b = WorldObject(kind: Cannon.kind, anchor: WorldAnchor(kind: air ? .free : .dock, screen: screen, x: 0.66, y: 0.42), height: 84)
+                    b.aim = 2.2; b.power = 950
+                    editor.draft.world += [a, b]
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                        guard let layout = editor.layout(for: screen), let pa = layout.placed.first(where: { $0.object.id == a.id }),
+                              let pb = layout.placed.first(where: { $0.object.id == b.id }),
+                              let i = editor.draft.world.firstIndex(where: { $0.id == a.id }) else { return }
+                        let theta = 1.05, ga = Cannon.geometry(pa), target = Cannon.geometry(pb).mouth
+                        let mouth = CGPoint(x: ga.pivot.x + cos(theta) * Cannon.reach * ga.k, y: ga.pivot.y + sin(theta) * Cannon.reach * ga.k)
+                        let dx = Double(target.x - mouth.x), dy = Double(target.y - mouth.y)
+                        let v2 = Double(Physics.g) * dx * dx / (2 * cos(theta) * cos(theta) * (dx * tan(theta) - dy))
+                        editor.draft.world[i].aim = theta
+                        editor.draft.world[i].power = v2.squareRoot()
+                        editor.selection = a.id
+                    }
+                }
+                if let j = CommandLine.arguments.firstIndex(of: "--finish-after"), let s = Double(CommandLine.arguments[j + 1]) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + s) {
+                        if CommandLine.arguments.contains("--demo-cannons") { // played as built (still in memory only)
+                            var p = preset; p.config = WorldEditor.shared.draft
+                            ThemeStore.shared.load(p)
+                        }
+                        WorldEditor.shared.finish(save: false)
+                        if CommandLine.arguments.contains("--snow-behind") { WeatherSettings.shared.layer = .behind }
+                    }
+                }
+                if let j = CommandLine.arguments.firstIndex(of: "--cannon-test-at"), let s = Double(CommandLine.arguments[j + 1]) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + s) { CharacterEngine.cannonTestRequested = true }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + s + 5) { CharacterEngine.reindeerTestRequested = true }
+                }
+            }
+        }
+        // Dev aid: `--export-xmas <dir>`: the picture of every Christmas thing in Theme Studio, and the Christmas frame.
+        if let i = CommandLine.arguments.firstIndex(of: "--export-xmas"), i + 1 < CommandLine.arguments.count {
+            let dir = CommandLine.arguments[i + 1]
+            for item in WorldItem.christmas {
+                let image = item.category == .folders ? SpriteLibrary.image(item.kind)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
+                                                      : WorldArt.art(item.kind)?.image
+                let name = item.kind.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+                if let image { try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name).png")) }
+            }
+            let frame = ChristmasFrameWindow(screen: NSScreen.main ?? NSScreen.screens[0])
+            frame.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                captureWindow(frame, to: URL(fileURLWithPath: "\(dir)/christmas_frame.png"))
+                frame.orderOut(nil)
+                NSApp.terminate(nil)
+            }
+        }
         // Dev aid: `--capture-widgets <dir>`: each desktop widget's own window (to measure its real shape), then quits.
         if let i = CommandLine.arguments.firstIndex(of: "--capture-widgets"), i + 1 < CommandLine.arguments.count {
             let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1])
@@ -190,6 +253,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
            let seconds = Double(CommandLine.arguments[i + 2]) {
             let dir = URL(fileURLWithPath: CommandLine.arguments[i + 1])
             WorldEditor.shared.begin(WeatherSettings.shared.theme ?? .christmas) // `-theme newYear` edits that one
+            if CommandLine.arguments.contains("--demo-houses") { // the Christmas houses side by side (in memory only, never saved)
+                let main = (NSScreen.main ?? NSScreen.screens[0]).localizedName
+                for (k, kind) in ["house", "npcs_props/cabin_large", "npcs_props/cabin_small"].enumerated() {
+                    WorldEditor.shared.draft.world.append(WorldObject(kind: kind, anchor: WorldAnchor(kind: .floor, screen: main, x: 0.25 + 0.25 * Double(k)), height: 260))
+                }
+            }
             WorldEditor.shared.selection = WorldEditor.shared.objects.first?.id
             DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
                 for (n, window) in NSApp.windows.enumerated() where window.isVisible && window is NSPanel && window.level.rawValue > NSWindow.Level.floating.rawValue {
@@ -232,6 +301,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
                    let window = self?.overlays.weatherWindows.first {
                     captureWindow(window, to: URL(fileURLWithPath: CommandLine.arguments[j + 1]))
                 }
+                NSApp.terminate(nil)
+            }
+        }
+        // Dev aid: `--crisp-test <folder>`: a few pictures shown 3x bigger, plain (as before) and sharp, then quits.
+        if let i = CommandLine.arguments.firstIndex(of: "--crisp-test"), i + 1 < CommandLine.arguments.count {
+            for (name, points) in [("world/house", 420.0), ("halloween/pumpkin_cute", 330.0), ("xmas/gift_red", 260.0),
+                                   ("npcs_props/snowman_pot", 300.0), ("easter/egg_2", 240.0), ("summer/chair", 300.0)] {
+                guard let image = SpriteLibrary.image(name)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else { continue }
+                let h = Int(points * 2), w = Int(Double(h) * Double(image.width) / Double(image.height))
+                let plain = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                      bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                plain.interpolationQuality = .medium // like a layer scaling its contents
+                plain.draw(image, in: CGRect(x: 0, y: 0, width: w, height: h))
+                let file = name.replacingOccurrences(of: "/", with: "_")
+                for (suffix, out) in [("plain", plain.makeImage()), ("crisp", CrispArt.renderNow(image, width: w, height: h, scale: 2))] {
+                    guard let out else { print("no \(suffix) for \(name)"); continue }
+                    try? NSBitmapImageRep(cgImage: out).representation(using: .png, properties: [:])?
+                        .write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1] + "/\(file)_\(suffix).png"))
+                }
+            }
+            NSApp.terminate(nil)
+        }
+        // Dev aid: `--export-plow <folder>` writes the vector snowplow as PNGs (lit/dim, 360 px tall) and quits.
+        if let i = CommandLine.arguments.firstIndex(of: "--export-plow"), i + 1 < CommandLine.arguments.count {
+            for (name, lit) in [("snowplow", true), ("snowplow_0", true), ("snowplow_1", false)] {
+                if let image = PlowArt.image(pixels: 360, lit: lit, outline: 3.4) {
+                    try? NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])?
+                        .write(to: URL(fileURLWithPath: CommandLine.arguments[i + 1] + "/\(name).png"))
+                }
+            }
+            NSApp.terminate(nil)
+        }
+        // Dev aid: `--capture-blast <folder> <x> <y>` saves frames of Santa's snow blast from (x, y) and quits.
+        if let i = CommandLine.arguments.firstIndex(of: "--capture-blast"), i + 3 < CommandLine.arguments.count,
+           let x = Float(CommandLine.arguments[i + 2]), let y = Float(CommandLine.arguments[i + 3]) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+                let times: [Float] = [0.04, 0.1, 0.2, 0.35, 0.5, 0.7, 1.0, 1.4, 1.9, 2.2, 2.5, 3.2, 3.6, 4.4, 5.6, 6.6]
+                (self?.overlays.weatherWindows.first as? OverlayWindow)?.snowBlast.capture(from: [x, y], to: CommandLine.arguments[i + 1], times: times)
                 NSApp.terminate(nil)
             }
         }

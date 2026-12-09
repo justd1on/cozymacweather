@@ -5,6 +5,8 @@ import simd
 /// lamps, ice). The world is a cartoon scaled ~3x faster than real life (1 m ≈ 28 pt), consistently.
 enum Physics {
     static let g: Float = 900                 // pt/s²
+    /// The longest physics step for characters and toys (a 120 Hz frame is one step; 60 Hz, two).
+    static let maxStep: Float = 1 / 110
     static let grainTerminal: Float = 70      // a few flakes / powder knocked loose: drifts down like snowfall
     static let clumpTerminal: Float = 250     // a packed lump
 }

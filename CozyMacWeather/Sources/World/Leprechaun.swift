@@ -89,7 +89,7 @@ final class Leprechaun {
             arc.add(grow, forKey: "grow")
         }
         let shimmer = CABasicAnimation(keyPath: "opacity")
-        shimmer.fromValue = 0.85; shimmer.toValue = 0.6; shimmer.duration = 1.6; shimmer.autoreverses = true; shimmer.repeatCount = .infinity
+        shimmer.fromValue = 0.85; shimmer.toValue = 0.6; shimmer.duration = 1.6; shimmer.autoreverses = true; shimmer.repeatCount = .infinity; shimmer.preferredFrameRateRange = .decor
         holder.add(shimmer, forKey: "shimmer")
         Sound.play(.harp, volume: 0.6)
         // sparkles along it now and then, and gold glinting at its foot

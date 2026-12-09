@@ -65,7 +65,8 @@ final class DesktopToysEngine {
     /// A toy or the snow is being dragged right now (it keeps the mouse even over a character).
     var isBusy: Bool { grab != nil || isDrawing }
     #if DEBUG
-    private var debugSnowman = false
+    private var debugSnowman = false, debugDropMan = false
+    private var debugDrop = false
     static let launch = CACurrentMediaTime()
     #endif
     private var dragVelocity: SIMD2<Float> = .zero
@@ -233,11 +234,30 @@ final class DesktopToysEngine {
                 toys.append(Toy(id: newID(), kind: .snowball, radius: r, pos: [x, dock.origin.y + 40 + Float(k) * 60]))
             }
         }
+        // `--drop-snowball <s>`: a big snowball falls from near the top onto the Dock (it bursts into a heap).
+        if isPrimary, !debugDrop, let i = CommandLine.arguments.firstIndex(of: "--drop-snowball"), i + 1 < CommandLine.arguments.count,
+           let at = Double(CommandLine.arguments[i + 1]), now - Self.launch > at, let dock = bins.surfaces[.dock] {
+            debugDrop = true
+            toys.append(Toy(id: newID(), kind: .snowball, radius: 22, pos: [dock.origin.x + 200, bounds.y - 80], vel: [60, -200]))
+        }
+        // `--drop-snowman <s>`: a snowman falls from halfway up the screen onto the Dock (it breaks).
+        if isPrimary, !debugDropMan, let i = CommandLine.arguments.firstIndex(of: "--drop-snowman"), i + 1 < CommandLine.arguments.count,
+           let at = Double(CommandLine.arguments[i + 1]), now - Self.launch > at, let dock = bins.surfaces[.dock] {
+            debugDropMan = true
+            var man = Toy(id: newID(), kind: .snowman, radius: 16, pos: [dock.origin.x + 300, bounds.y * 0.5])
+            man.middle = 11; man.head = 7
+            toys.append(man)
+        }
         #endif
+        // Semi-fixed timestep: never more than 1/120 s of physics at once, so throws, landings and stacking come
+        // out the same at 30, 60 or 120 frames a second.
+        let steps = max(1, Int((dt / Physics.maxStep).rounded(.up)))
         for i in toys.indices {
             if case .toy(let id, _) = grab, id == toys[i].id { continue }
-            step(i, dt: dt)
+            for _ in 0..<steps { step(i, dt: dt / Float(steps)) }
         }
+        toys.removeAll { shattered.contains($0.id) }
+        shattered.removeAll()
         buildSnowmen()
         snowballHits()
         toys.removeAll { $0.pos.y < -200 || $0.pos.x < -300 || $0.pos.x > bounds.x + 300 }
@@ -247,6 +267,7 @@ final class DesktopToysEngine {
     }
 
     private func step(_ i: Int, dt: Float) {
+        guard !shattered.contains(toys[i].id) else { return }
         var t = toys[i]
         defer { toys[i] = t }
 
@@ -294,6 +315,11 @@ final class DesktopToysEngine {
         }
 
         if t.pos.y < -2, let floor = bins.surfaces[.floor] { // fell past everything (behind the Dock): the nearest open ground
+            if t.kind == .snowman, -t.vel.y > Self.snowmanBreakSpeed {
+                shatter(t, at: SIMD2(t.pos.x, 0))
+                shattered.insert(t.id)
+                return
+            }
             let b = floor.bin(at: t.pos.x) ?? 0
             let open = floor.visible.indices.filter { floor.visible[$0] }.min { abs($0 - b) < abs($1 - b) } ?? b
             t.pos = [floor.x(open), floor.base(open)]
@@ -303,6 +329,13 @@ final class DesktopToysEngine {
             return
         }
         if let hit = bins.support(from: old, to: t.pos), let surface = bins.surfaces[hit.id] {
+            // A snowball that smacks into something hard bursts: lumps fly out and fall into a heap right there.
+            if t.kind == .snowball && (-t.vel.y > Self.shatterSpeed || length(t.vel) > Self.shatterSpeed * 1.25)
+                || t.kind == .snowman && -t.vel.y > Self.snowmanBreakSpeed { // a snowman breaks from any real fall
+                shatter(t, at: SIMD2(t.pos.x, hit.y))
+                shattered.insert(t.id)
+                return
+            }
             t.pos.y = hit.y
             t.support = Support(id: hit.id, dx: t.pos.x - surface.origin.x)
             t.vel.y = 0
@@ -343,6 +376,36 @@ final class DesktopToysEngine {
             toys.removeAll { $0.id == man.id || $0.id == ball.id }
             return
         }
+    }
+
+    /// How hard a snowball must hit to burst (pt/s): thrown, or dropped from about a third of the screen.
+    static let shatterSpeed: Float = 760
+    /// A snowman is more fragile: a drop of ~80 pt (off a window that went away, or let go of) breaks it.
+    static let snowmanBreakSpeed: Float = 380
+    private var shattered: Set<Int> = []
+
+    /// The snowball breaks into lumps that carry its snow: they spray out low and fall round where it hit, so a
+    /// little heap builds up there; fine powder puffs up over it.
+    private func shatter(_ ball: Toy, at p: SIMD2<Float>) {
+        // A snowman: all three of its balls (as one ball holding as much snow).
+        let radii = ball.kind == .snowman ? [ball.radius, ball.middle, ball.head] : [ball.radius]
+        let r = radii.reduce(0) { $0 + $1 * $1 }.squareRoot()
+        let snow = Float.pi * r * r / (Surface.binWidth * 0.9) // what rolling it took up
+        let lumps = max(Int(r * 0.9), 6)
+        let forward = SIMD2(ball.vel.x * 0.25, 0)
+        for k in 0..<lumps {
+            let a = Float.random(in: 0.25...(.pi - 0.25)) // an upward fan
+            let speed = Float.random(in: 0.25...1) * min(110 + r * 9, 380)
+            let size = Float.random(in: 2.6...min(3 + r * 0.18, 6))
+            bins.released.append(.debris(.snow, at: p + [.random(in: -0.5...0.5) * ball.radius, 2 + Float(k % 3)],
+                                         velocity: forward + [cos(a) * speed, sin(a) * speed * 0.8],
+                                         size: size, mass: snow / Float(lumps), ballistic: true))
+        }
+        for _ in 0..<Int(10 + r) { // powder, adds nothing
+            particles.spray(.debris(.snow, at: p + [.random(in: -1...1) * ball.radius, .random(in: 0...r)],
+                                    velocity: forward * 0.5 + [.random(in: -120...120), .random(in: 40...200)], size: .random(in: 1.2...2)))
+        }
+        Sound.play(.snowCrunch, volume: min(0.35 + r / 40, 0.8))
     }
 
     private func burst(_ toy: Toy, count: Int, push: SIMD2<Float>) {

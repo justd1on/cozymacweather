@@ -62,7 +62,7 @@ final class Cupid {
         cupid.position = CGPoint(x: size.width + 80, y: y)
         sky.addSublayer(cupid)
         let bob = CABasicAnimation(keyPath: "transform.translation.y")
-        bob.fromValue = -6; bob.toValue = 6; bob.duration = 0.5; bob.autoreverses = true; bob.repeatCount = .infinity
+        bob.fromValue = -6; bob.toValue = 6; bob.duration = 0.5; bob.autoreverses = true; bob.repeatCount = .infinity; bob.preferredFrameRateRange = .decor
         cupid.add(bob, forKey: "bob")
         let seconds = 14.0
         let fly = CABasicAnimation(keyPath: "position.x")

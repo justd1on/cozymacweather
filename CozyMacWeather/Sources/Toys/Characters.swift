@@ -59,6 +59,8 @@ final class CharacterEngine {
     static var knockRequested = false
     /// Debug aids: knock a shoveller off its feet / lift one by the jacket and let go.
     static var knockPersonRequested = false, liftPersonRequested = false, pullSantaRequested = false
+    /// Debug aids: drop a person into the first cannon / a reindeer into the last one.
+    static var cannonTestRequested = false, reindeerTestRequested = false
     /// How often a shoveller pops into a house on its surface instead of shovelling (`--visit-houses` = always, for testing).
     #if DEBUG
     static let visitChance: Float = CommandLine.arguments.contains("--visit-houses") ? 1 : 0.3
@@ -68,7 +70,11 @@ final class CharacterEngine {
     /// The jointed people are drawn at this size: their door fits them (the design's figure is ~61 pt).
     static let puppetScale: Float = 0.75
 
-    private enum Kind { case man, woman, santa }
+    private enum Kind {
+        case man, woman, santa, reindeer
+        /// The jointed shovellers (Santa and the reindeer are drawn from the design's pictures).
+        var isPerson: Bool { self == .man || self == .woman }
+    }
 
     private struct Walker {
         enum State: Equatable {
@@ -127,6 +133,13 @@ final class CharacterEngine {
         var partner: Int?         // Valentine's: walking beside them, hand in hand (the woman follows the man)
         var inLove: Float = 0     // Valentine's: seconds of being in love left (hearts float up)
         var nextHeart: Float = 0
+        // The Christmas Cannon: in one (which, how long so far), and the one that just fired it (it can't swallow
+        // them again on the way out).
+        var cannon: (id: UUID, t: Float)?
+        var shotFrom: UUID?
+        var shotAge: Float = 9
+        var animal: UUID?         // a reindeer picked up off its spot in the scene (Theme Studio's object)
+        var hover = false         // a reindeer as it was put: just stands (or flies) there until it's moved
     }
 
     private struct Effect {
@@ -250,7 +263,7 @@ final class CharacterEngine {
             // otherwise the wheels look lifted off it; the blade's flat bottom is drawn that much higher, on the ground.
             let sink = 1.5 * spot.height / 40
             return ActorSprite(id: 700_000 + abs(spot.id.hashValue % 99_000), sprite: "xmas/snowplow_\(Int(clock * 3) % 2)",
-                               bottom: [x, s.base(at: x) + bob - sink], scale: spot.height / 120, flip: st.dir < 0, host: spot.id)
+                               bottom: [x, s.base(at: x) + bob - sink], scale: spot.height / 360, flip: st.dir < 0, host: spot.id)
         }
     }
 
@@ -337,13 +350,26 @@ final class CharacterEngine {
         }
         #if DEBUG
         if Self.knockPersonRequested, let i = walkers.firstIndex(where: { w in
-            if case .window? = w.support?.id { return w.kind != .santa } else { return false } // one on a window first
-        }) ?? walkers.firstIndex(where: { $0.kind != .santa && $0.state != .falling }) {
+            if case .window? = w.support?.id { return w.kind.isPerson } else { return false } // one on a window first
+        }) ?? walkers.firstIndex(where: { $0.kind.isPerson && $0.state != .falling }) {
             Self.knockPersonRequested = false
             walkers[i].knocked = true
             startFalling(&walkers[i], push: [walkers[i].dir * -90, 220])
         }
-        if Self.liftPersonRequested, let i = walkers.firstIndex(where: { $0.kind != .santa }) {
+        if Self.cannonTestRequested, let spot = cannons.first,
+           let i = walkers.firstIndex(where: { $0.kind.isPerson && $0.cannon == nil && $0.house == nil }) {
+            Self.cannonTestRequested = false
+            walkers[i].state = .falling; walkers[i].support = nil; walkers[i].vel = [0, -60]
+            walkers[i].pos = spot.mouth + [0, 30] - (centre(of: walkers[i]) - walkers[i].pos)
+        }
+        if Self.reindeerTestRequested, let spot = cannons.last, let a = animals.first(where: { !Cannon.freed.contains($0.id) }) {
+            Self.reindeerTestRequested = false
+            _ = free(a)
+            let i = walkers.count - 1
+            walkers[i].hover = false; walkers[i].state = .falling; walkers[i].vel = [0, -60]
+            walkers[i].pos = spot.mouth + [0, 40] - (centre(of: walkers[i]) - walkers[i].pos)
+        }
+        if Self.liftPersonRequested, let i = walkers.firstIndex(where: { $0.kind.isPerson }) {
             Self.liftPersonRequested = false
             walkers[i].state = .carried
             walkers[i].support = nil
@@ -362,7 +388,13 @@ final class CharacterEngine {
             bins.fill(0.45); deepSnowDone = true
         }
         #endif
-        for i in walkers.indices { step(i, dt: dt) }
+        // Semi-fixed timestep for the ones flying through the air: at most 1/120 s of physics at a time, so falls
+        // and landings come out the same at any frame rate. (Walking needs no more than a step a frame.)
+        let steps = max(1, Int((dt / Physics.maxStep).rounded(.up)))
+        for i in walkers.indices {
+            if walkers[i].state != .falling { step(i, dt: dt); continue }
+            for _ in 0..<steps { step(i, dt: dt / Float(steps)) }
+        }
         meetings(dt: dt)
         #if DEBUG
         if CommandLine.arguments.contains("--surface-report") { report(dt: dt) }
@@ -377,8 +409,19 @@ final class CharacterEngine {
     private func syncCast(now: CFTimeInterval, dt: Float) {
         let settings = WeatherSettings.shared
         // Nobody is on the desktop unless the user put them there in Theme Studio.
-        walkers.removeAll { $0.kind != .santa && $0.person == nil && $0.state != .carried }
+        walkers.removeAll { $0.kind.isPerson && $0.person == nil && $0.state != .carried && $0.cannon == nil }
 
+        // Reindeer picked up off their spots: back in place in Theme Studio, gone with their object. Cannons are
+        // emptied while editing.
+        if WorldEditor.shared.isEditing {
+            if !Cannon.freed.isEmpty || !Cannon.loadedAt.isEmpty {
+                walkers.removeAll { $0.animal != nil || $0.cannon != nil }
+                Cannon.freed.removeAll(); Cannon.loadedAt.removeAll(); flights.removeAll()
+            }
+        } else {
+            let here = Set(animals.map(\.id))
+            walkers.removeAll { w in w.animal.map { !here.contains($0) && grab?.id != w.id } ?? false }
+        }
         // Placed people: Theme Studio shows them as pictures while editing; otherwise they live on their surface.
         let placed = WorldEditor.shared.isEditing ? [] : people
         #if DEBUG // dev aid: `--log-people` — the placed people and why each is or isn't out
@@ -446,6 +489,13 @@ final class CharacterEngine {
         var w = walkers[i]
         defer { walkers[i] = w }
         w.clock += dt
+        // The Christmas Cannon: waiting in one to be fired; or flying, and caught by one's mouth on the way.
+        if w.cannon != nil { stepLoaded(&w, dt: dt); return }
+        if w.state == .falling {
+            w.shotAge += dt
+            if let spot = catcher(for: w) { load(&w, spot); return }
+        }
+        if w.kind == .reindeer { stepAnimal(&w, dt: dt); return }
         // Turning round: the figure flips through its profile in a quarter of a second, standing still meanwhile.
         if w.facing != w.dir {
             w.facing = w.dir > w.facing ? min(w.facing + dt / 0.12, w.dir) : max(w.facing - dt / 0.12, w.dir)
@@ -477,12 +527,14 @@ final class CharacterEngine {
             let old = w.pos
             w.vel.y -= Physics.g * dt
             w.pos += w.vel * dt
+            w.tilt += w.spin * dt
             w.pos.x = min(max(w.pos.x, 12), bounds.x - 12)
             if let hit = bins.support(from: old, to: w.pos, groundOnly: w.groundOnly), let s = bins.surfaces[hit.id] {
                 w.pos.y = hit.y
                 w.support = Support(id: hit.id, dx: w.pos.x - s.origin.x)
                 w.vel = .zero
                 w.groundOnly = false
+                w.tilt = 0; w.spin = 0
                 landed(&w, drop: w.fallTop - hit.y)
             } else if w.pos.y < -30, let s = bins.surfaces[.floor] { // nothing caught it
                 w.support = Support(id: .floor, dx: min(max(w.pos.x, 20), s.width - 20))
@@ -576,7 +628,7 @@ final class CharacterEngine {
             w.state = t + dt >= 0.35 ? .walking : .landing(t + dt)
         case .chatting(let t):
             if t + dt >= Self.chatTime, WeatherSettings.shared.effectiveTheme == .valentine,
-               let other = walkers.first(where: { $0.kind != w.kind && $0.kind != .santa && $0.support?.id == w.support?.id
+               let other = walkers.first(where: { $0.kind != w.kind && $0.kind.isPerson && $0.support?.id == w.support?.id
                                                     && abs($0.pos.x - w.pos.x) < 50 }) {
                 // A date: they go on together, side by side (she keeps beside him), in love for a while.
                 w.state = .walking
@@ -641,7 +693,7 @@ final class CharacterEngine {
 
     /// Cupid's targets: where each person's heart is (display-local), by walker id.
     var hearts: [(id: Int, at: SIMD2<Float>)] {
-        walkers.filter { $0.kind != .santa && $0.house == nil && ($0.state == .walking || { if case .resting = $0.state { return true }; return false }($0)) }
+        walkers.filter { $0.kind.isPerson && $0.house == nil && ($0.state == .walking || { if case .resting = $0.state { return true }; return false }($0)) }
             .map { ($0.id, $0.pos + [0, 34 * Self.puppetScale]) }
     }
 
@@ -656,7 +708,7 @@ final class CharacterEngine {
             effects.append(Effect(id: newID(), sprite: "valentine/heart", bottom: me.pos + [.random(in: -10...10), 50 * Self.puppetScale],
                                   scale: 0.03, life: 1.4, grow: 0.8, velocity: [.random(in: -30...30), .random(in: 20...45)]))
         }
-        if let other = walkers.filter({ $0.kind != .santa && $0.kind != me.kind && $0.support?.id == me.support?.id && $0.id != me.id })
+        if let other = walkers.filter({ $0.kind.isPerson && $0.kind != me.kind && $0.support?.id == me.support?.id && $0.id != me.id })
             .min(by: { abs($0.pos.x - me.pos.x) < abs($1.pos.x - me.pos.x) }) {
             walkers[i].seeking = other.id
             walkers[i].dir = other.pos.x > me.pos.x ? 1 : -1
@@ -675,7 +727,7 @@ final class CharacterEngine {
 
     /// Cold air: a little cloud of breath now and then (often while warming the hands).
     private func breathe(_ w: inout Walker, dt: Float) {
-        guard w.kind != .santa, WeatherSettings.shared.isChristmas else { return } // (only winter air shows breath)
+        guard w.kind.isPerson, w.cannon == nil, WeatherSettings.shared.isChristmas else { return } // (only winter air shows breath)
         switch w.state {
         case .walking, .working, .resting, .angry: break
         default: return
@@ -707,7 +759,7 @@ final class CharacterEngine {
         for i in walkers.indices {
             for j in walkers.indices where j > i {
                 let a = walkers[i], b = walkers[j]
-                guard a.kind != .santa, b.kind != .santa, a.kind != b.kind, a.state == .walking, b.state == .walking,
+                guard a.kind.isPerson, b.kind.isPerson, a.kind != b.kind, a.state == .walking, b.state == .walking,
                       a.house == nil, b.house == nil, a.chatCooldown == 0, b.chatCooldown == 0,
                       let sa = a.support, let sb = b.support, sa.id == sb.id else { continue }
                 let gap = b.pos.x - a.pos.x
@@ -735,7 +787,7 @@ final class CharacterEngine {
         guard reportClock >= 0.5 else { return }
         reportClock = 0
         var lines: [String] = []
-        for w in walkers where w.kind != .santa {
+        for w in walkers where w.kind.isPerson {
             var line = "walker \(w.id) \(w.state) pos=(\(Int(w.pos.x)),\(String(format: "%.1f", w.pos.y)))"
             if let sup = w.support, let s = bins.surfaces[sup.id] {
                 let x = s.origin.x + sup.dx
@@ -864,7 +916,7 @@ final class CharacterEngine {
         case .man, .woman:
             // Now and then: over to the other one for a chat.
             if let support = w.support, w.chatCooldown == 0, Float.random(in: 0...1) < Self.chatChance,
-               let other = walkers.first(where: { $0.kind != .santa && $0.kind != w.kind && $0.support?.id == support.id }) {
+               let other = walkers.first(where: { $0.kind.isPerson && $0.kind != w.kind && $0.support?.id == support.id }) {
                 w.seeking = other.id
                 w.dir = other.pos.x > w.pos.x ? 1 : -1
                 w.timer = 30
@@ -887,6 +939,8 @@ final class CharacterEngine {
             }
         case .santa:
             if Float.random(in: 0...1) < 0.45 { w.state = .waving(1.4) } else { w.dir = -w.dir }
+        case .reindeer:
+            break
         }
     }
 
@@ -994,7 +1048,7 @@ final class CharacterEngine {
             }
         }
         if let id = w.seeking { // off to see the other one
-            if let other = walkers.first(where: { $0.id == id }), other.support?.id == id_(w), other.kind != .santa {
+            if let other = walkers.first(where: { $0.id == id }), other.support?.id == id_(w), other.kind.isPerson {
                 w.dir = other.pos.x > x ? 1 : -1
                 return
             }
@@ -1014,6 +1068,7 @@ final class CharacterEngine {
     }
 
     private func landed(_ w: inout Walker, drop: Float) {
+        w.shotFrom = nil
         // Landed somewhere hidden (the screen bottom behind the Dock): step out to the nearest visible spot.
         if var support = w.support, let s = bins.surfaces[support.id], let b = s.bin(at: s.origin.x + support.dx), !s.visible[b],
            let open = s.visible.indices.filter({ s.visible[$0] }).min(by: { abs($0 - b) < abs($1 - b) }) {
@@ -1035,10 +1090,168 @@ final class CharacterEngine {
             return
         }
         w.state = hard ? .dazed(w.kind == .santa ? 1.6 : 2.6) : (w.kind == .santa ? .walking : .landing(0))
+        // Santa thrown or dropped into the snow: it bursts out of that spot and buries the screen; he lies in it,
+        // seeing stars, until the plow has dug him out.
+        if hard, w.kind == .santa, let buried = snowBlast(at: w) { w.state = .dazed(buried) }
         if w.kind == .santa, !w.visitor, let support = w.support {
             w.home = support.dx
             saveSpot(of: support)
         }
+    }
+
+    // MARK: The Christmas Cannon
+
+    /// A cannon placed in Theme Studio (display-local): its mouth and the speed it fires at.
+    struct CannonSpot {
+        let id: UUID
+        let mouth: SIMD2<Float>
+        let velocity: SIMD2<Float>
+        let radius: Float
+    }
+    var cannons: [CannonSpot] = []
+    /// While a cannon is loaded: where the shot will go (shown as a dashed line), by cannon.
+    private(set) var flights: [UUID: [CGPoint]] = [:]
+
+    /// A reindeer placed in Theme Studio: it can be picked up off its spot (and thrown into a cannon).
+    struct AnimalSpot {
+        let id: UUID
+        let frame: CGRect
+        let base: SIMD2<Float>
+        let height: Float
+    }
+    var animals: [AnimalSpot] = []
+    private func animal(at p: SIMD2<Float>) -> AnimalSpot? {
+        guard !WorldEditor.shared.isEditing else { return nil }
+        return animals.last { !Cannon.freed.contains($0.id) && $0.frame.insetBy(dx: -3, dy: -3).contains(CGPoint(x: CGFloat(p.x), y: CGFloat(p.y))) }
+    }
+
+    /// The middle of the body: what has to reach a cannon's mouth.
+    private func centre(of w: Walker) -> SIMD2<Float> {
+        switch w.kind {
+        case .man, .woman: w.pos + [0, 26 * Self.puppetScale * w.size]
+        case .santa: w.pos + [0, 30 * w.size]
+        case .reindeer: w.pos + [0, 50 * w.size]
+        }
+    }
+
+    private func catcher(for w: Walker) -> CannonSpot? {
+        guard !cannons.isEmpty, !WorldEditor.shared.isEditing else { return nil }
+        let c = centre(of: w)
+        return cannons.first { spot in
+            !(spot.id == w.shotFrom && w.shotAge < 0.6) && simd_distance(c, spot.mouth) < spot.radius
+        }
+    }
+
+    /// In it goes: hidden in the barrel, which rumbles for a second (the dashed line shows where it'll fly).
+    private func load(_ w: inout Walker, _ spot: CannonSpot) {
+        w.cannon = (spot.id, 0)
+        w.state = .falling
+        w.vel = .zero; w.support = nil; w.pin = nil; w.house = nil
+        w.airborne = false; w.tilt = 0; w.spin = 0
+        w.pos = spot.mouth - (centre(of: w) - w.pos)
+        if grab?.id == w.id { grab = nil }
+        Cannon.loadedAt[spot.id] = CACurrentMediaTime()
+        Sound.play(.thunk, volume: 0.8)
+        let mouths = cannons.map { (point: CGPoint(x: CGFloat($0.mouth.x), y: CGFloat($0.mouth.y)), radius: CGFloat($0.radius)) }
+        let start = CGPoint(x: CGFloat(spot.mouth.x), y: CGFloat(spot.mouth.y))
+        flights[spot.id] = Cannon.flight(from: start, velocity: CGVector(dx: CGFloat(spot.velocity.x), dy: CGFloat(spot.velocity.y)),
+                                         bounds: CGSize(width: CGFloat(bounds.x), height: CGFloat(bounds.y)), mouths: mouths) { [bins] a, b in
+            bins.support(from: SIMD2(Float(a.x), Float(a.y)), to: SIMD2(Float(b.x), Float(b.y))) != nil
+        }.points
+    }
+
+    private func stepLoaded(_ w: inout Walker, dt: Float) {
+        guard let c = w.cannon else { return }
+        guard let spot = cannons.first(where: { $0.id == c.id }) else { // the cannon went (or its window): out they drop
+            w.cannon = nil
+            Cannon.loadedAt[c.id] = nil; flights[c.id] = nil
+            w.fallTop = w.pos.y
+            return
+        }
+        w.pos = spot.mouth - (centre(of: w) - w.pos)
+        let t = c.t + dt
+        if t < Cannon.fuse { w.cannon = (c.id, t); return }
+        fire(&w, spot)
+    }
+
+    /// Boom: out along the barrel at the cannon's speed, tumbling, with a puff of smoke and snow.
+    private func fire(_ w: inout Walker, _ spot: CannonSpot) {
+        w.cannon = nil
+        Cannon.loadedAt[spot.id] = nil
+        Cannon.firedAt[spot.id] = CACurrentMediaTime()
+        flights[spot.id] = nil
+        w.state = .falling
+        w.vel = spot.velocity
+        w.shotFrom = spot.id
+        w.shotAge = 0
+        w.knocked = true        // lands hard (dizzy), but on anything on the way — not only the ground
+        w.groundOnly = false
+        w.airborne = false
+        w.dir = spot.velocity.x >= 0 ? 1 : -1
+        w.facing = w.dir
+        w.spin = (spot.velocity.x >= 0 ? -1 : 1) * .random(in: 5...8)
+        w.fallTop = w.pos.y + max(spot.velocity.y, 0) * max(spot.velocity.y, 0) / (2 * Physics.g) // the top of its arc
+        Sound.play(.fireworkBoom, volume: 0.75)
+        let dir = simd_normalize(spot.velocity)
+        effects.append(Effect(id: newID(), sprite: "interactions_splats/burst_3", bottom: spot.mouth - [0, 10],
+                              scale: 0.16, life: 0.6, grow: 1.2, velocity: dir * 40))
+        for _ in 0..<24 { // powder blown out of the barrel
+            let spread = SIMD2<Float>(.random(in: -1...1), .random(in: -1...1)) * 90
+            bins.released.append(.debris(.snow, at: spot.mouth, velocity: dir * Float.random(in: 120...320) + spread, size: .random(in: 1.2...2.6)))
+        }
+    }
+
+    /// A reindeer out of its spot: it stays where it's put (flying, if that's in the air) until it's thrown or shot;
+    /// then it falls, lands in the snow with a thud and gets up again.
+    private func stepAnimal(_ w: inout Walker, dt: Float) {
+        switch w.state {
+        case .carried:
+            return
+        case .falling:
+            let old = w.pos
+            w.vel.y -= Physics.g * dt
+            w.pos += w.vel * dt
+            w.pos.x = min(max(w.pos.x, 12), bounds.x - 12)
+            w.tilt += w.spin * dt
+            w.fallTop = max(w.fallTop, w.pos.y)
+            var hit: (id: SurfaceID, y: Float)? = bins.support(from: old, to: w.pos)
+            if hit == nil, w.pos.y < -30, bins.surfaces[.floor] != nil { hit = (.floor, 0) } // nothing caught it
+            guard let hit, let s = bins.surfaces[hit.id] else { return }
+            w.pos = [min(max(w.pos.x, s.origin.x + 10), s.origin.x + s.width - 10), hit.y]
+            w.support = Support(id: hit.id, dx: w.pos.x - s.origin.x)
+            w.vel = .zero; w.tilt = 0; w.spin = 0; w.shotFrom = nil
+            if w.knocked || w.fallTop - hit.y > 70 {
+                splash(at: w.pos, size: 1.1)
+                Sound.play(.land, volume: 0.7)
+                w.state = .dazed(1.8)
+            } else {
+                w.state = .walking
+            }
+            w.knocked = false
+        default:
+            if w.hover { return }
+            if let sup = w.support, bins.onHold(sup.id) { return }
+            guard let support = w.support, let s = bins.surfaces[support.id], s.present,
+                  let y = bins.restingHeight(on: support.id, at: s.origin.x + support.dx) else {
+                w.state = .falling; w.support = nil; w.vel = .zero; w.fallTop = w.pos.y // what it stood on went away
+                return
+            }
+            w.pos = [s.origin.x + support.dx, y]
+            if case .dazed(let t) = w.state { w.state = t > dt ? .dazed(t - dt) : .walking }
+        }
+    }
+
+    /// Picked up off its spot: the placed picture hides and the reindeer is a character from now on (this run).
+    private func free(_ a: AnimalSpot) -> Walker {
+        var w = Walker(id: newID(), kind: .reindeer)
+        w.pos = a.base
+        w.size = a.height / 110 // its picture is 110 px tall
+        w.animal = a.id
+        w.hover = true
+        w.dir = 1; w.facing = 1
+        Cannon.freed.insert(a.id)
+        walkers.append(w)
+        return w
     }
 
     // MARK: Santa's visit
@@ -1170,11 +1383,12 @@ final class CharacterEngine {
         w.state = .dazed(3.2)
         if let support = w.support { w.home = support.dx; saveSpot(of: support) }
         splash(at: w.pos, size: 1.8)
-        for k in 0..<5 { // the big one lands on the screen glass too
+        if let buried = snowBlast(at: w) { w.state = .dazed(max(3.2, buried)) }
+        else { for k in 0..<5 { // the big one lands on the screen glass too
             glass.append(Effect(id: newID(), sprite: "interactions_splats/splat_\(k % 6)",
                                 bottom: [.random(in: bounds.x * 0.1...bounds.x * 0.9), .random(in: bounds.y * 0.2...bounds.y * 0.75)],
                                 scale: .random(in: 0.7...1.1), life: .random(in: 7...10), grow: 0, velocity: [0, -.random(in: 4...9)]))
-        }
+        } }
         if visit != nil { visit?.knockedOff = true }
         announceUnlock()
     }
@@ -1187,6 +1401,14 @@ final class CharacterEngine {
     }
 
     // MARK: Effects
+
+    /// Bursts snow over the whole screen from where Santa hit it; returns how long until it's all cleared away.
+    var onSnowBlast: ((SIMD2<Float>) -> Float?)?
+
+    private func snowBlast(at w: Walker) -> Float? {
+        guard WeatherSettings.shared.isChristmas else { return nil }
+        return onSnowBlast?(w.pos + [0, 6 * Self.puppetScale * w.size])
+    }
 
     private func splash(at p: SIMD2<Float>, size: Float) {
         guard WeatherSettings.shared.isChristmas else { // no snow to land in: a splash of water in the rain, else just the thud
@@ -1242,7 +1464,8 @@ final class CharacterEngine {
         }
         for i in walkers.indices {
             let w = walkers[i]
-            if w.kind == .santa { out.append(sprite(for: w)); continue }
+            if w.cannon != nil { continue } // inside a cannon
+            if !w.kind.isPerson { out.append(sprite(for: w)); continue }
             if let d = w.dropped { out.append(d.sprite(id: 900_000 + w.id, scale: Float(RigModel.workShovelLength) * Self.puppetScale / 145)) }
             var frame = puppet(for: w)
             if w.dropped != nil, w.state != .walking { frame.pose.shovel = nil; frame.pose.holdNear = nil; frame.pose.holdFar = nil }
@@ -1408,7 +1631,8 @@ final class CharacterEngine {
     }
 
     private func hit(_ w: Walker, _ p: SIMD2<Float>) -> Bool {
-        guard w.kind != .santa else { return sprite(for: w).contains(p) }
+        if w.cannon != nil { return false }
+        guard w.kind.isPerson else { return sprite(for: w).contains(p) }
         let d = p - w.pos
         let k = Self.puppetScale * w.size
         // Hidden behind a window in front of what it stands on: the click belongs to that window.
@@ -1450,6 +1674,13 @@ final class CharacterEngine {
             case .dazed: name = "interactions_splats/santa_snowbank"
             default: name = "santa/santa_walk_0"
             }
+            if w.shotFrom != nil, w.state == .falling { rotation = w.tilt } // shot out of a cannon: tumbling
+        case .reindeer: // the placed reindeer's own picture, looking about; it tumbles through the air
+            scale = 1
+            name = "reindeer/reindeer_idle_\(Int(w.clock * 5) % 8)"
+            rotation = w.state == .falling ? w.tilt : w.state == .carried ? sin(w.clock * 7) * 0.12 : 0
+            if case .dazed = w.state { rotation = 0.5 * w.dir }
+            return ActorSprite(id: w.id, sprite: name, bottom: w.pos, scale: scale * w.size, flip: flip, rotation: rotation)
         }
         return ActorSprite(id: w.id, sprite: name, bottom: w.pos + [0, bob - 3], scale: scale * w.size, flip: flip, rotation: rotation)
     }
@@ -1459,6 +1690,7 @@ final class CharacterEngine {
     func wantsMouse(at p: SIMD2<Float>) -> Bool {
         guard WeatherSettings.shared.hasWorld else { return false }
         return grab != nil || visit?.pullStart != nil || walkers.contains { hit($0, p) } || roofSantaHit(p) || prop(at: p) != nil
+            || animal(at: p) != nil
     }
 
     private func roofSantaHit(_ p: SIMD2<Float>) -> Bool {
@@ -1475,7 +1707,7 @@ final class CharacterEngine {
         if clicks >= 3, let w = walkers.last(where: { hit($0, p) }) {
             grab = nil
             walkers.removeAll { $0.id == w.id }
-            if let person = w.person { ThemeStore.shared.removeObject(person) } // placed in Theme Studio: gone from the scene too
+            if let person = w.person ?? w.animal { ThemeStore.shared.removeObject(person) } // placed in Theme Studio: gone from the scene too
             Sound.play(.swoosh, volume: 0.4)
             return true
         }
@@ -1489,6 +1721,14 @@ final class CharacterEngine {
         if roofSantaHit(p), var v = visit, let h = houses.first(where: { $0.id == v.house }) { // knock him off the roof
             knockSantaOffRoof(&v, h, from: p)
             visit = v
+            return true
+        }
+        if walkers.last(where: { hit($0, p) }) == nil, let a = animal(at: p) { // a reindeer: off its spot, into the hand
+            if clicks >= 3 { ThemeStore.shared.removeObject(a.id); Sound.play(.swoosh, volume: 0.4); return true }
+            let w = free(a)
+            grab = (w.id, w.pos - p, p, false)
+            lastDrag = (p, time)
+            dragVelocity = .zero
             return true
         }
         guard let w = walkers.last(where: { hit($0, p) }) else {
@@ -1521,7 +1761,7 @@ final class CharacterEngine {
             walkers[i].support = nil
         }
         if g.moved {
-            if walkers[i].kind == .santa { walkers[i].pos = p + g.offset } else { walkers[i].pin = p + [0, -6] } // held by the jacket
+            if !walkers[i].kind.isPerson { walkers[i].pos = p + g.offset; walkers[i].hover = false } else { walkers[i].pin = p + [0, -6] } // held by the jacket
         }
         grab = g
     }
@@ -1566,7 +1806,13 @@ final class CharacterEngine {
             w.vel = v
             w.pin = nil // the body keeps the speed it was swung at
             w.fallTop = w.pos.y
+            w.hover = false
             if w.visitor { w.knocked = true; w.groundOnly = true } // Santa, just pulled out: all the way down
+            return
+        }
+        if w.kind == .reindeer { // a click: it nods and stays where it is
+            if w.state == .carried { w.state = .walking }
+            Sound.play(.sleighBells, volume: 0.35, minGap: 1)
             return
         }
         // A click: shovellers get cross, a quick second click knocks them off their ledge. Santa just topples.

@@ -239,7 +239,7 @@ def speech(name, dots):
 def main():
     for n in (1, 2, 3):
         speech(f"speech_{n}", n)
-    snowplow()
+    # (the snowplow is drawn by the app now, as vectors: `CozyMacWeather --export-plow Sources/Resources/Sprites/xmas`)
     tree()
     gift("gift_red", (214, 48, 58, 255), (250, 210, 80, 255))
     gift("gift_green", (52, 150, 86, 255), (240, 60, 66, 255))

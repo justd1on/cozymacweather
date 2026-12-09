@@ -90,7 +90,9 @@ enum Lights {
         let c = CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 - 2 * sag(a, b, cord: cord)), u = 1 - t
         let p = CGPoint(x: u * u * a.x + 2 * u * t * c.x + t * t * b.x, y: u * u * a.y + 2 * u * t * c.y + t * t * b.y)
         let d = CGPoint(x: 2 * u * (c.x - a.x) + 2 * t * (b.x - c.x), y: 2 * u * (c.y - a.y) + 2 * t * (b.y - c.y))
-        return (p, atan2(d.y, d.x))
+        // The things on it hang down whichever end was hooked first: a string hung right to left runs the other way
+        // (its angle near ±180°), which would turn every bulb upside down.
+        return (p, d.x < 0 ? atan2(-d.y, -d.x) : atan2(d.y, d.x))
     }
 
     /// Where the bulbs hang: evenly along the wire, not on the knots at either end.
@@ -283,7 +285,7 @@ final class LightsNode {
                 let flutter = CABasicAnimation(keyPath: "transform.rotation")
                 let swing = Lights.isClothesline(kind) ? 0.13 : 0.08
                 flutter.fromValue = -swing; flutter.toValue = swing
-                flutter.duration = Double.random(in: 1.2...2); flutter.autoreverses = true; flutter.repeatCount = .infinity
+                flutter.duration = Double.random(in: 1.2...2); flutter.autoreverses = true; flutter.repeatCount = .infinity; flutter.preferredFrameRateRange = .decor
                 flutter.timeOffset = Double.random(in: 0...2)
                 flag.add(flutter, forKey: "flutter")
                 holder.addSublayer(flag)
@@ -305,9 +307,10 @@ final class LightsNode {
             bulb.cornerRadius = 2.2
             bulb.backgroundColor = color
             bulb.shadowColor = color; bulb.shadowOpacity = 1; bulb.shadowRadius = 5; bulb.shadowOffset = .zero
+            bulb.shadowPath = CGPath(roundedRect: bulb.bounds, cornerWidth: 2.2, cornerHeight: 2.2, transform: nil) // (known shape: cheap)
             let twinkle = CABasicAnimation(keyPath: "opacity")
             twinkle.fromValue = 1; twinkle.toValue = 0.45
-            twinkle.duration = Double.random(in: 0.9...2.2); twinkle.autoreverses = true; twinkle.repeatCount = .infinity
+            twinkle.duration = Double.random(in: 0.9...2.2); twinkle.autoreverses = true; twinkle.repeatCount = .infinity; twinkle.preferredFrameRateRange = .decor
             twinkle.timeOffset = Double.random(in: 0...2)
             bulb.add(twinkle, forKey: "twinkle")
             holder.addSublayer(bulb)

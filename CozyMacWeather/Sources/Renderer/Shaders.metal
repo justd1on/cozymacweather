@@ -20,6 +20,7 @@ struct VOut {
     float alpha;
     float phase;
     float rot;
+    float2 world;   // screen position in points (for textures that must run on seamlessly across pieces)
     uint kind [[flat]];
 };
 
@@ -39,6 +40,7 @@ vertex VOut particleVertex(uint vid [[vertex_id]], uint iid [[instance_id]],
     o.alpha = p.b.y;
     o.phase = p.b.z;
     o.rot = p.a.w;
+    o.world = world;
     o.kind = uint(p.b.w);
     return o;
 }
@@ -124,9 +126,24 @@ static float3 snowShade(float2 p, float r, float rot) {
     float c = cos(-rot), s = sin(-rot);
     float2 l = float2(-0.45, 0.55);
     l = float2(l.x * c - l.y * s, l.x * s + l.y * c);
-    float diffuse = clamp(dot(float3(n, nz), normalize(float3(l, 0.7))), 0.0, 1.0);
-    float grain = vnoise(p * 0.35) * 0.08; // texture that turns with the ball, so rolling reads
-    return mix(float3(0.70, 0.77, 0.88), float3(1.0), 0.35 + 0.65 * diffuse) - grain;
+    float3 n3 = float3(n, nz);
+    // Wrapped light (snow scatters it round the shadow side), the shadow a cool blue.
+    float wrap = clamp(dot(n3, normalize(float3(l, 0.7))) * 0.6 + 0.4, 0.0, 1.0);
+    float3 col = mix(float3(0.62, 0.70, 0.85), float3(1.0, 0.995, 0.985), wrap * wrap * (3.0 - 2.0 * wrap));
+    // Light bounced up from the snow below brightens the underside a little.
+    float2 down = float2(s, -c); // screen-down turned into sprite space, like the light
+    col += float3(0.07, 0.08, 0.10) * clamp(dot(n, down), 0.0, 1.0) * (1.0 - wrap);
+    // A soft cool rim, so the ball reads as round against white.
+    col = mix(col, float3(0.80, 0.86, 0.96), pow(1.0 - nz, 3.0) * 0.4);
+    // Texture that turns with the ball (so rolling reads) and a few glints on the lit side.
+    float grain = vnoise(p * 0.35) * 0.06 + vnoise(p * 1.1) * 0.025;
+    float glint = step(0.985, hash21(floor(p * 0.9))) * smoothstep(0.55, 0.9, wrap) * 0.18;
+    return min(col - grain + glint, float3(1.0));
+}
+
+/// The cool shadow a ball resting on another casts onto it, where they meet.
+static float contactShade(float2 p, float2 c, float r) {
+    return 1.0 - 0.22 * exp(-max(length(p - c) - r, 0.0) / max(r * 0.22, 0.5));
 }
 
 static void snowBall(thread float4 &o, float2 p, float2 c, float r, float rot, float aa) {
@@ -309,6 +326,40 @@ static float4 spark(VOut in) {
 
 // MARK: - Accumulation
 
+/// Lying snow, one height-map column of it (its top slopes from the left to the right neighbour average). Shaded
+/// like a real drift rather than a flat band: a bright crust that catches the light, cool blue deeper in, slopes
+/// facing the light a touch brighter, a fine grain with the odd twinkle, a soft shadow where it meets the edge,
+/// and a slightly uneven top line. Everything is computed in screen points, so it runs on seamlessly from one
+/// column to the next.
+static float4 snowDrift(VOut in, float3 rim, float time) {
+    float h = max(in.extent.y, 0.01);
+    float top = mix(in.alpha, in.phase, in.uv.x * 0.5 + 0.5) * 2.0 - 1.0;
+    float rough = (vnoise(float2(in.world.x * 0.45, 7.3)) - 0.5) * 0.7 + (vnoise(float2(in.world.x * 1.7, 2.1)) - 0.5) * 0.22;
+    top += rough / h * smoothstep(0.0, 3.0, (top + 1.0) * h); // (thin snow keeps its exact line)
+    float aa = fwidth(in.uv.y) * 1.2;
+    float a = 1.0 - smoothstep(top - aa, top + aa, in.uv.y);
+    if (a <= 0.0) return float4(0.0);
+    float depth = (top - in.uv.y) * h;          // points below the snow's surface
+    float fromEdge = (in.uv.y + 1.0) * h;       // points above the edge it lies on
+    float slope = (in.phase - in.alpha) * h / max(in.extent.x, 0.01); // rise per point
+    float lit = clamp(0.5 + slope * 0.7, 0.0, 1.0); // light from the upper left
+
+    float3 crust = float3(1.0), inner = float3(0.83, 0.88, 0.97);
+    float3 col = mix(crust, inner, smoothstep(1.5, 11.0, depth));
+    col *= mix(0.95, 1.03, lit);
+    float grain = vnoise(in.world * 1.4) * 0.6 + vnoise(in.world * 3.3) * 0.4;
+    col *= 0.97 + grain * 0.04;
+    float2 cell = floor(in.world / 2.5);
+    float r = hash21(cell);
+    float twinkle = step(0.988, r) * (0.55 + 0.45 * sin(time * 2.6 + r * 80.0)) * smoothstep(5.0, 0.6, depth);
+    col = mix(col, float3(1.0), twinkle * 0.8);
+    col *= mix(0.84, 1.0, smoothstep(0.0, 2.2, fromEdge)); // contact shadow on the edge
+    // A thin cool line along the very top keeps it readable on a white window.
+    float line = smoothstep(top - aa * 3.5, top - aa * 0.8, in.uv.y);
+    col = mix(col, rim, line * 0.55);
+    return float4(col * a, a);
+}
+
 /// One height-map column whose top slopes from the left to the right neighbour average.
 static float4 drift(VOut in, float3 low, float3 high, float3 rim, float opacity) {
     float top = mix(in.alpha, in.phase, in.uv.x * 0.5 + 0.5) * 2.0 - 1.0;
@@ -349,7 +400,9 @@ static float4 snowmanSprite(VOut in) {
     }
 
     snowBall(o, p, c1, r1, in.rot, aa);
+    o.rgb *= contactShade(p, c2, r2);
     snowBall(o, p, c2, r2, in.rot, aa);
+    o.rgb *= contactShade(p, c3, r3);
     snowBall(o, p, c3, r3, in.rot, aa);
 
     for (int k = 0; k < 3; k++) { // coal buttons down the middle ball (and one on the bottom)
@@ -475,8 +528,8 @@ fragment float4 particleFragment(VOut in [[stage_in]], constant Uniforms &u [[bu
         case kMeteors: return meteors(in);
         case kFog: return fog(in, t);
         case kDandelions: return dandelions(in);
-        case kSnowDrift: return drift(in, float3(0.80, 0.86, 0.95), float3(1.0), float3(0.68, 0.75, 0.87), 1.0);
-        case kSnowDriftSoft: return drift(in, float3(0.80, 0.86, 0.95), float3(1.0), float3(0.80, 0.86, 0.95), 1.0);
+        case kSnowDrift: return snowDrift(in, float3(0.66, 0.74, 0.88), t);
+        case kSnowDriftSoft: return snowDrift(in, float3(0.86, 0.90, 0.97), t);
         case kWaterFilm: return drift(in, float3(0.12, 0.18, 0.26), float3(0.70, 0.80, 0.92), float3(0.95, 0.98, 1.0), 0.55);
         case kSnowball: return snowballSprite(in);
         case kSnowman: return snowmanSprite(in);
@@ -490,4 +543,166 @@ fragment float4 particleFragment(VOut in [[stage_in]], constant Uniforms &u [[bu
         case kShamrock: return shamrock(in, t);
         default: return snow(in);
     }
+}
+
+// MARK: - Snow blast
+// Santa lands in the snow: it bursts out of that spot and buries the whole screen, then a big snowplow scrapes it
+// away layer by layer from the top. One full-screen pass in its own window above everything (see SnowBlast.swift).
+
+/// Must match `SnowBlast.Uniforms`.
+struct BlastUniforms {
+    float2 view;      // the screen in points
+    float2 origin;    // where it burst out (points, y up)
+    float scale;      // drawable pixels per point
+    float time;       // seconds since the landing
+    float reach;      // how far the burst's front gets (past the farthest corner)
+    float level0;     // top of the snow ahead of the plow
+    float level1;     // top of the snow it leaves behind
+    float blade;      // x of the blade's face
+    float dir;        // which way the plow drives (+1 right)
+    float plow;       // points per plow unit (0: no plow)
+    float heap;       // height of the snow piled against the blade
+    float wheel;      // how far the wheels have turned (radians)
+    float alpha;
+    uint clumps;
+};
+
+struct BlastOut { float4 pos [[position]]; };
+
+vertex BlastOut blastVertex(uint vid [[vertex_id]]) {
+    float2 p = float2((vid << 1) & 2, vid & 2); // one triangle that covers the screen
+    BlastOut o;
+    o.pos = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    return o;
+}
+
+/// Packed snow: a white crust going cool blue-white deeper down, soft lit lumps, fine grain and a few twinkles.
+static float3 packColor(float2 p, float depth, float t) {
+    float3 col = mix(float3(1.0), float3(0.84, 0.89, 0.97), smoothstep(4.0, 90.0, depth));
+    float b1 = fbm(p * 0.012), b2 = fbm((p + float2(4.0, -4.0)) * 0.012); // lumps lit from the upper left
+    float b3 = vnoise(p * 0.004 + 7.0);
+    col *= 0.965 + 0.035 * b1 + 1.1 * (b1 - b2) - 0.03 * b3;
+    col *= 0.982 + 0.022 * (vnoise(p * 1.2) * 0.6 + vnoise(p * 2.9) * 0.4);
+    float h = hash21(floor(p / 3.0));
+    col = mix(col, float3(1.0), step(0.993, h) * (0.55 + 0.45 * sin(t * 5.0 + h * 90.0)));
+    return min(col, float3(1.0));
+}
+
+/// The cut top of the snow: a little uneven, the same along x whichever layer it is.
+static float packTop(float x, float level) {
+    return level + (vnoise(float2(x * 0.045, 3.1)) - 0.5) * 3.0 + (vnoise(float2(x * 0.17, 8.4)) - 0.5) * 1.2;
+}
+
+/// The plow's picture (PlowArt, drawn at exactly the size it's shown): `q` in plow units (72 x 40, origin in the
+/// middle, y up). Inside each wheel the picture is read turned by how far the wheel has rolled.
+static float4 plowPicture(texture2d<float> art, float2 q, float wheel) {
+    constexpr sampler linear(filter::linear, address::clamp_to_zero);
+    for (int w = 0; w < 2; w++) {
+        float2 c = float2(w == 0 ? -20.0 : 10.0, -13.0);
+        float2 r = q - c;
+        if (dot(r, r) < 7.0 * 7.0) {
+            float cw = cos(wheel), sw = sin(wheel);
+            q = c + float2(cw * r.x - sw * r.y, sw * r.x + cw * r.y);
+        }
+    }
+    float2 uv = float2((q.x + 36.0) / 72.0, 1.0 - (q.y + 20.0) / 40.0);
+    return art.sample(linear, uv);
+}
+
+fragment float4 blastFragment(BlastOut in [[stage_in]], constant BlastUniforms &u [[buffer(0)]],
+                              constant float4 *clumps [[buffer(1)]],
+                              texture2d<float> plowLit [[texture(0)]], texture2d<float> plowDim [[texture(1)]]) {
+    float2 px = in.pos.xy / u.scale;
+    float2 p = float2(px.x, u.view.y - px.y);
+    float aa = 0.8 / u.scale;
+    float t = u.time;
+    float4 o = float4(0.0);
+
+    // The burst's front: a quick splat, then a swelling wave out to `reach`, its rim in big lobes and small puffs.
+    float R = 150.0 * (1.0 - exp(-t * 11.0)) + u.reach * smoothstep(0.06, 1.3, t);
+    float2 d = p - u.origin;
+    float dist = length(d);
+    float2 dn = dist > 0.001 ? d / dist : float2(0.0, 1.0);
+    float lobes = fbm(dn * 2.3 + 11.0) - 0.5;
+    float puffs = fbm(d / max(R, 60.0) * 7.0 + 3.0) - 0.5;
+    // At first it splashes out in jets; they swell into billows as the wave grows.
+    float jets = pow(vnoise(dn * 6.5 + 5.0), 2.5) + 0.4 * pow(vnoise(dn * 15.0 + 2.0), 3.0);
+    float jetAmp = 0.9 * (1.0 - smoothstep(0.08, 0.85, t));
+    float inside = R * (1.0 + 0.24 * lobes + jetAmp * jets) + R * 0.09 * puffs - dist;
+    float feather = aa * 1.5 + 7.0 * jetAmp * jets; // the jets' tips are powdery
+    float burst = smoothstep(-feather, feather, inside);
+
+    // The snow that stays: everything under the top (ahead of the blade or behind it).
+    float e = (p.x - u.blade) * u.dir; // > 0: ahead of the blade
+    float top = packTop(p.x, e > 0.0 ? u.level0 : u.level1);
+    float depth = top - p.y;
+    float cover = burst * smoothstep(-aa, aa, depth);
+    if (cover > 0.001) {
+        // While it swells the texture swells with it (it settles as the front stops).
+        float2 tp = u.origin + d * (u.reach / max(R, 60.0));
+        // Below the plow's cut the snow is shaded the same on both sides of the blade (no seam under it).
+        float cutTop = packTop(p.x, u.level1);
+        float shadeDepth = (e > 0.0 && p.y <= cutTop) ? cutTop - p.y : depth;
+        float3 col = packColor(mix(tp, p, smoothstep(1.0, 1.6, t)), shadeDepth, t);
+        // The front's rim: puffs lit from the upper left, shaded blue on the other side, a fine edge line.
+        float rim = 1.0 - smoothstep(0.0, 34.0, inside);
+        float lit = dot(dn, normalize(float2(-0.6, 0.8)));
+        col = mix(col, float3(0.70, 0.78, 0.92), rim * 0.42 * (0.5 - 0.5 * lit));
+        col *= 1.0 - 0.14 * (1.0 - smoothstep(0.0, 2.5, inside));
+        // The top crust: a cool line along it, scrape marks just under a freshly cut layer.
+        col = mix(col, float3(0.74, 0.81, 0.93), (1.0 - smoothstep(0.0, 1.6, depth)) * 0.55);
+        if (e < 0.0 && u.plow > 0.0) col *= 1.0 - 0.025 * (0.5 + 0.5 * sin(p.y * 1.9 + vnoise(float2(p.x * 0.02, 1.0)) * 6.0)) * (1.0 - smoothstep(0.0, 26.0, depth));
+        // The plow's shadow on the snow under it.
+        if (u.plow > 0.0) {
+            float cx = u.blade - u.dir * 38.0 * u.plow;
+            float sh = exp(-pow((p.x - cx) / (34.0 * u.plow), 4.0)) * (1.0 - smoothstep(0.0, 5.0 * u.plow, depth));
+            col *= 1.0 - 0.16 * sh;
+        }
+        over(o, col, cover);
+    }
+    // Powder ahead of the front while it flies.
+    float mist = (1.0 - smoothstep(0.0, 150.0, -inside)) * step(inside, 0.0) * (1.0 - smoothstep(0.7, 1.4, t));
+    over(o, float3(1.0), mist * 0.38);
+
+    if (u.plow > 0.0) {
+        float s = u.plow;
+        float2 at = float2(u.blade - u.dir * 34.0 * s, max(u.level1, 0.0) + 19.0 * s + abs(sin(t * 13.0)) * 0.5 * s);
+        float2 q = (p - at) / s;
+        q.x *= u.dir;
+        if (abs(q.x) < 37.0 && abs(q.y) < 21.0) {
+            float blink = smoothstep(0.2, 0.8, 0.5 + 0.5 * sin(t * 10.0)); // the beacon
+            float4 c = mix(plowPicture(plowDim, q, u.wheel), plowPicture(plowLit, q, u.wheel), blink);
+            o = c + o * (1.0 - c.a);
+        }
+        // The snow it pushes: a lumpy mound against the blade, churning as it rolls along.
+        float L = 34.0 * s;
+        if (u.heap > 0.5 && e > -1.5 * s && e < L) {
+            float k = clamp(e / L, 0.0, 1.0);
+            float lump = fbm(float2(e * 0.035 + u.wheel * 0.9, p.y * 0.03));
+            // Rounded against the blade, sloping off in front (never a wall).
+            float h = u.heap * (1.0 - smoothstep(0.0, 1.0, k)) * (0.8 + 0.4 * lump) * smoothstep(0.0, 0.12, 1.0 - k + 0.02);
+            float hd = u.level0 + h - p.y;
+            // Against the blade it fills down to the cut; further out it only adds on top of the snow there.
+            float floorY = mix(u.level1 - 2.0, u.level0 - 3.0, smoothstep(0.0, 4.0 * s, e));
+            float a = smoothstep(-aa, aa, hd) * smoothstep(floorY - 1.0, floorY + 1.0, p.y) * smoothstep(-1.5 * s, -0.5 * s, e);
+            float3 col = packColor(p, hd, t);
+            col *= 0.93 + 0.12 * lump;
+            col = mix(col, float3(0.72, 0.80, 0.93), (1.0 - smoothstep(0.0, 1.8, hd)) * 0.6);
+            over(o, col, a);
+        }
+    }
+
+    // Flying clumps (from the CPU): lit lumps of snow, a little irregular.
+    for (uint i = 0; i < u.clumps; i++) {
+        float4 c = clumps[i];
+        float2 cq = p - c.xy;
+        float r = c.z;
+        if (dot(cq, cq) > r * r * 1.5) continue;
+        float ang = atan2(cq.y, cq.x);
+        float rr = r * (1.0 + 0.07 * sin(ang * 3.0 + float(i) * 2.3) + 0.045 * sin(ang * 7.0 + float(i) * 1.7) + 0.025 * sin(ang * 11.0 + float(i)));
+        float dc = length(cq) - rr;
+        over(o, float3(0.62, 0.69, 0.81), fillAA(dc, aa) * c.w);
+        over(o, snowShade(cq, r, 0.0), fillAA(dc + max(0.9, r * 0.08), aa) * c.w);
+    }
+    return o * u.alpha;
 }

@@ -374,10 +374,10 @@ struct SettingsView: View {
                     ForEach(OverlayLayer.allCases) { Text($0.title).tag($0) }
                 }
                 .help("Each theme remembers its own choice: set it in Theme Studio's settings")
-                Toggle("Max performance (60/120 FPS)", isOn: $settings.maxPerformance)
+                Toggle("Max performance (up to 120 FPS on ProMotion displays; 60 FPS otherwise)", isOn: $settings.maxPerformance)
                 Toggle("Christmas bars behind the menu bar & Dock when a window fills the screen", isOn: $settings.screenBars)
                 if settings.isLowPower {
-                    Label("Low Power Mode is on: 20 FPS and half the particles.", systemImage: "battery.25percent")
+                    Label("Low Power Mode is on: 30 FPS and half the particles.", systemImage: "battery.25percent")
                         .foregroundStyle(.secondary)
                 }
             }

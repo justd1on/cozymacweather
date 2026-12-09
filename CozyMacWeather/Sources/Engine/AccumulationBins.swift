@@ -539,7 +539,16 @@ final class AccumulationBins {
     private(set) var surfaces: [SurfaceID: Surface] = [:]
     /// Which surfaces span each 32 pt column of the screen, so a falling flake only tests the few above/below it
     /// instead of every window top on the display.
-    private var columns: [[SurfaceID]] = []
+    private var columns: [[Catcher]] = []
+    /// A surface in a column, with the band of heights its top (snow included) can be in: a flake well above or
+    /// below that band can't land on it, so it's passed over without even looking the surface up. Most of the
+    /// thousands of flakes each frame are far from every edge; looking each candidate up in the dictionary was
+    /// 80 % of a frame's work.
+    private struct Catcher {
+        let id: SurfaceID
+        let window: Bool
+        let low: Float, high: Float
+    }
     private static let columnWidth: Float = 32
     /// Particles released this frame (spray, shaken-off snow, clumps, drips); drained by `ParticleSystem`.
     var released: [Particle] = []
@@ -568,9 +577,14 @@ final class AccumulationBins {
     /// A surface on hold (missing from the last look, maybe back in a moment): things on it wait instead of falling.
     func onHold(_ id: SurfaceID) -> Bool { surfaces[id].map { !$0.present } ?? false }
 
-    func sync(screen: CGRect) {
+    /// Set while surfaces follow predicted window positions (one more real sync is due when that ends).
+    private var predicted = false
+
+    /// `time`: when the frame being made will be on screen (dragged windows are placed where they'll be then).
+    func sync(screen: CGRect, at time: CFTimeInterval? = nil) {
         let tracker = WindowTracker.shared
-        if tracker.generation == generation {
+        let predict = time != nil && tracker.predicting
+        if tracker.generation == generation, !predict, !predicted {
             // No new look: still let on-hold surfaces time out.
             let now = CACurrentMediaTime()
             for (id, s) in surfaces where !s.present && !s.keepForGood && now - s.hiddenSince > 1.1 {
@@ -580,8 +594,10 @@ final class AccumulationBins {
             return
         }
         generation = tracker.generation
+        predicted = predict
         let now = CACurrentMediaTime()
         let base = SIMD2(Float(screen.minX), Float(screen.minY))
+        let tracked = predict ? tracker.windows(at: time ?? now) : tracker.windows
         var seen: Set<SurfaceID> = [.floor]
 
         let dock = tracker.dockFrame.flatMap { $0.intersects(screen) && $0.maxY - screen.minY > 8 ? $0 : nil }
@@ -603,9 +619,9 @@ final class AccumulationBins {
         var occluders = (dockColumn.map { [$0] } ?? []) + own
         let menuBar = (NSScreen.screens.first { $0.frame == screen }?.visibleFrame.maxY).map { min($0, screen.maxY) } ?? screen.maxY
         #if DEBUG // dev aid: `--only-widgets` pretends no app windows are open, to see the widgets' snow
-        let windows = CommandLine.arguments.contains("--only-widgets") ? tracker.windows.filter(\.isWidget) : tracker.windows
+        let windows = CommandLine.arguments.contains("--only-widgets") ? tracked.filter(\.isWidget) : tracked
         #else
-        let windows = tracker.windows
+        let windows = tracked
         #endif
         for w in windows {
             defer { occluders.append(w.frame) }
@@ -653,11 +669,22 @@ final class AccumulationBins {
             surfaces[id] = nil
         }
         surfaces = surfaces.filter { $0.value.present || now - $0.value.hiddenSince < 600 }
-        var grid = Array(repeating: [SurfaceID](), count: Int(Float(screen.width) / Self.columnWidth) + 2)
+        var grid = Array(repeating: [Catcher](), count: Int(Float(screen.width) / Self.columnWidth) + 2)
         for (id, s) in surfaces where s.present {
             let first = max(Int(s.origin.x / Self.columnWidth), 0)
             let last = min(Int((s.origin.x + s.width) / Self.columnWidth), grid.count - 1)
-            if first <= last { for c in first...last { grid[c].append(id) } }
+            let ends = (s.origin.y, s.origin.y + s.slope * s.width)
+            // Margins: rounded corners dip below the edge.
+            let margin: Float = 16
+            var window = false
+            switch id {
+            case .island: continue // flying islands catch nothing: snow on them looked bad, so it falls past (people still walk on them)
+            case .window: window = true
+            default: break
+            }
+            let catcher = Catcher(id: id, window: window, low: min(ends.0, ends.1) - s.corner - margin,
+                                  high: max(ends.0, ends.1) + s.hardCap + margin)
+            if first <= last { for c in first...last { grid[c].append(catcher) } }
         }
         columns = grid
     }
@@ -735,9 +762,10 @@ final class AccumulationBins {
         guard b.y < a.y else { return false }
         let c = Int(b.x / Self.columnWidth)
         guard c >= 0, c < columns.count else { return false }
-        for id in columns[c] {
-            if case .window = id, depth > Self.windowPlane { continue }
-            if surfaces[id]?.catches(from: a, to: b, kind: kind, size: size, mass: mass) == true { return true }
+        for catcher in columns[c] {
+            if catcher.window, depth > Self.windowPlane { continue }
+            if b.y > catcher.high || a.y < catcher.low { continue }
+            if surfaces[catcher.id]?.catches(from: a, to: b, kind: kind, size: size, mass: mass) == true { return true }
         }
         return false
     }

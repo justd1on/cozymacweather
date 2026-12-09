@@ -13,6 +13,8 @@ struct WorldObject: Codable, Identifiable, Equatable {
     var height: Double         // points
     var anchor2: WorldAnchor?  // the other end (a string of lights hangs between `anchor` and this)
     var cord: Double?          // a string of lights: its cord's length (points), fixed when it was hung
+    var aim: Double?           // a cannon: where it points (radians from the right, up is π/2); nil: the default
+    var power: Double?         // a cannon: how fast it fires (points a second); nil: the default
     /// Moved in Theme Studio's Layers: "back" (behind every window) or "<window id>|<app>" (just in front of that
     /// window, behind the ones in front of it). Nil: where it stands decides. A window that's gone (closed, or
     /// after a restart) no longer counts, so a newly opened window is always in front of everything.
@@ -283,8 +285,8 @@ struct WorldItem: Identifiable {
 
     static let christmas: [WorldItem] = [
         WorldItem(kind: "house", title: "Cottage", height: 120, category: .buildings),
-        WorldItem(kind: "npcs_props/cabin_large", title: "Log Cabin", height: 100, category: .buildings),
-        WorldItem(kind: "npcs_props/cabin_small", title: "Little Cabin", height: 80, category: .buildings),
+        WorldItem(kind: "npcs_props/cabin_large", title: "Log Cabin", height: 110, category: .buildings),
+        WorldItem(kind: "npcs_props/cabin_small", title: "Little Cabin", height: 100, category: .buildings),
         WorldItem(kind: "xmas/tree_decorated", title: "Christmas Tree", height: 120, category: .christmas),
         WorldItem(kind: WorldArt.snowplow, title: "Snowplow", height: 34, category: .christmas),
         WorldItem(kind: "reindeer/reindeer_idle_0", title: "Reindeer", height: 62, category: .christmas),
@@ -296,6 +298,7 @@ struct WorldItem: Identifiable {
         WorldItem(kind: "xmas/gingerbread", title: "Gingerbread", height: 40, category: .christmas),
         WorldItem(kind: "xmas/wreath", title: "Wreath", height: 44, category: .christmas),
         WorldItem(kind: "xmas/stocking", title: "Stocking", height: 40, category: .christmas),
+        WorldItem(kind: Cannon.kind, title: "Christmas Cannon", height: 84, category: .christmas),
         WorldItem(kind: "npcs_props/tree_0", title: "Pine", height: 90, category: .nature),
         WorldItem(kind: "npcs_props/tree_1", title: "Snowy Pine", height: 90, category: .nature),
         WorldItem(kind: "npcs_props/drift_l", title: "Snowdrift", height: 40, category: .nature),
@@ -368,6 +371,12 @@ enum WorldArt {
             cache[kind] = art
             return art
         }
+        if kind == Cannon.kind, let image = Cannon.paletteImage() { // three pictures, the barrel aimed
+            let art = Art(image: image, size: CGSize(width: image.width, height: image.height),
+                          base: CGPoint(x: 0.5, y: Cannon.foot / Cannon.canvas.height), anchors: [:], pxPerMetre: 1, lights: [])
+            cache[kind] = art
+            return art
+        }
         if let style = personStyle(kind) { // a jointed character: its picture stands in for it in Theme Studio
             let image = puppetPicture(style)
             let art = Art(image: image, size: CGSize(width: image.width, height: image.height), base: CGPoint(x: 19.0 / 50, y: 2.0 / 66),
@@ -409,10 +418,12 @@ enum WorldArt {
 
     /// A house people can go into ("house", or a theme's own: "house:newyear"…) — same model, so the same door,
     /// window and chimney points; and a flying island ("island", "island:newyear").
-    nonisolated static func isHouse(_ kind: String) -> Bool { kind == "house" || kind.hasPrefix("house:") }
+    nonisolated static func isHouse(_ kind: String) -> Bool { kind == "house" || kind.hasPrefix("house:") || houseAliases[kind] != nil }
     nonisolated static func isIsland(_ kind: String) -> Bool { kind == "island" || kind.hasPrefix("island:") }
     /// Its picture and points in Sprites/world: "house:newyear2" -> "house_newyear2".
-    nonisolated static func worldName(_ kind: String) -> String { kind.replacingOccurrences(of: ":", with: "_") }
+    nonisolated static func worldName(_ kind: String) -> String { houseAliases[kind] ?? kind.replacingOccurrences(of: ":", with: "_") }
+    /// Christmas's two cabins kept their old names (saved scenes use them) but are now the same house as the Cottage.
+    nonisolated static let houseAliases = ["npcs_props/cabin_large": "house_xmas2", "npcs_props/cabin_small": "house_xmas3"]
 
     nonisolated static let snowplow = "xmas/snowplow"
     nonisolated static let santa = "person:santa"
@@ -445,6 +456,7 @@ enum WorldArt {
         layer.dress(PuppetCostume.of(WeatherSettings.shared.effectiveTheme))
         layer.apply(PuppetSolver.solve(PuppetMotion.idle(1), rig: layer.rig))
         ctx.scaleBy(x: scale, y: scale)
+        ctx.translateBy(x: 19, y: 2) // render(in:) draws from the layer's origin, not its bounds' corner: the figure's left half was cut off
         layer.render(in: ctx)
         return ctx.makeImage()!
     }
@@ -878,16 +890,18 @@ final class WorldRenderer {
             let node = nodes[p.object.id] ?? makeNode(p)
             let group = groupLayer(p.layer)
             if node.superlayer !== group { group.addSublayer(node) }
-            node.zPosition = depth[p.object.id] ?? 0
+            node.setZ(depth[p.object.id] ?? 0)
             let f = p.frame
             if WorldArt.isHanging(p.object.kind) {
                 swing(node, p, time: time)
                 continue
             }
             if node.bounds.size != f.size { resize(node, p) }
-            node.position = CGPoint(x: f.midX, y: f.midY)
-            node.isHidden = (WorldArt.personStyle(p.object.kind) != nil || p.object.kind == WorldArt.snowplow || p.object.kind == WorldArt.santa)
-                && !WorldEditor.shared.isEditing // the live one walks (or drives)
+            node.setPosition(CGPoint(x: f.midX, y: f.midY))
+            if p.object.kind == Cannon.kind { Cannon.pose(node, p.object, time: time) }
+            node.setHidden((WorldArt.personStyle(p.object.kind) != nil || p.object.kind == WorldArt.snowplow || p.object.kind == WorldArt.santa
+                            || Cannon.freed.contains(p.object.id))
+                && !WorldEditor.shared.isEditing) // the live one walks (or drives); a reindeer picked up is out as a character
         }
         for (id, node) in nodes where !live.contains(id) { node.removeFromSuperlayer(); nodes[id] = nil }
         // An island's front (the lamp, its lights, the present at the edge): drawn over whatever stands on the island.
@@ -904,12 +918,13 @@ final class WorldRenderer {
             }()
             // Over the island and whatever stands on it, under anything put in front of them in Layers.
             let onIt = objects.filter { $0.anchor.kind == .island && $0.anchor.key == p.object.id.uuidString }.compactMap { depth[$0.id] }
-            front.zPosition = (onIt + [depth[p.object.id] ?? 0]).max()! + 0.5
+            front.setZ((onIt + [depth[p.object.id] ?? 0]).max()! + 0.5)
             let group = groupLayer(p.layer)
             if front.superlayer !== group { group.addSublayer(front) }
-            front.frame = p.frame
-            front.transform = nodes[p.object.id]?.transform ?? CATransform3DIdentity
-            front.isHidden = nodes[p.object.id]?.isHidden ?? false
+            if front.frame != p.frame { front.frame = p.frame }
+            let t = nodes[p.object.id]?.transform ?? CATransform3DIdentity
+            if !CATransform3DEqualToTransform(front.transform, t) { front.transform = t }
+            front.setHidden(nodes[p.object.id]?.isHidden ?? false)
         }
         for (id, l) in islandFronts where !fronted.contains(id) { l.removeFromSuperlayer(); islandFronts[id] = nil }
         var strung = Set<UUID>()
@@ -922,7 +937,7 @@ final class WorldRenderer {
             }()
             let group = groupLayer(string.layer)
             if node.layer.superlayer !== group { group.addSublayer(node.layer) }
-            node.layer.zPosition = depth[string.object.id] ?? 0
+            node.layer.setZ(depth[string.object.id] ?? 0)
             node.update(string.a, string.b, cord: string.object.cord.map { CGFloat($0) })
         }
         for (id, node) in lightNodes where !strung.contains(id) { node.layer.removeFromSuperlayer(); lightNodes[id] = nil }
@@ -1061,7 +1076,7 @@ final class WorldRenderer {
         flicker.values = [1, 0.78, 0.95, 0.7, 1, 0.86, 0.93]
         flicker.keyTimes = [0, 0.12, 0.3, 0.45, 0.62, 0.8, 1]
         flicker.duration = 1.7 + Double(abs(p.object.id.hashValue % 7)) * 0.13
-        flicker.repeatCount = .infinity
+        flicker.repeatCount = .infinity; flicker.preferredFrameRateRange = .decor
         glow.add(flicker, forKey: "flicker")
         if p.object.kind == WorldArt.lamp { node.addSublayer(glow) } // (a spider doesn't glow)
         let picture = CALayer()
@@ -1152,10 +1167,17 @@ final class WorldRenderer {
             let slot = CALayer(); slot.name = "windowSlot"; slot.frame = room.frame; slot.masksToBounds = true
             node.addSublayer(slot) // a character waving from the window is placed in here
         }
+        if p.object.kind == Cannon.kind { Cannon.build(node, size: size, scale: scale); return }
         let picture = CALayer()
-        picture.contents = p.art.image
         picture.contentsScale = scale
         picture.frame = node.bounds
+        if p.object.kind == WorldArt.snowplow { // vectors, drawn at exactly this size
+            picture.contents = PlowArt.image(pixels: Int((size.height * scale).rounded()), outline: CrispArt.outline * scale)
+        } else if WorldArt.isIsland(p.object.kind) || WorldArt.personStyle(p.object.kind) != nil {
+            picture.contents = p.art.image // (an island's front is a separate picture over it: they must match)
+        } else { // sharp at any size, with a thin outline
+            CrispArt.apply(p.art.image, to: picture, size: size, scale: scale)
+        }
         node.addSublayer(picture)
         if p.object.kind.hasPrefix("reindeer/reindeer_idle") { // the design's eight frames: it looks about, nods
             let frames = (0..<8).compactMap { SpriteLibrary.image("reindeer/reindeer_idle_\($0)")?.cgImage(forProposedRect: nil, context: nil, hints: nil) }
@@ -1163,7 +1185,7 @@ final class WorldRenderer {
             anim.values = frames
             anim.calculationMode = .discrete
             anim.duration = 8 / 5.0
-            anim.repeatCount = .infinity
+            anim.repeatCount = .infinity; anim.preferredFrameRateRange = .decor
             anim.timeOffset = Double(abs(p.object.id.hashValue % 8)) / 5
             picture.add(anim, forKey: "idle")
         }
@@ -1173,7 +1195,7 @@ final class WorldRenderer {
             let sway = CABasicAnimation(keyPath: "transform.rotation")
             sway.fromValue = -0.06; sway.toValue = 0.06
             sway.duration = 2.2 + Double(abs(p.object.id.hashValue % 10)) / 10
-            sway.autoreverses = true; sway.repeatCount = .infinity
+            sway.autoreverses = true; sway.repeatCount = .infinity; sway.preferredFrameRateRange = .decor
             sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             picture.add(sway, forKey: "sway")
         }
@@ -1183,13 +1205,13 @@ final class WorldRenderer {
             let sway = CABasicAnimation(keyPath: "transform.rotation")
             sway.fromValue = -0.07; sway.toValue = 0.07
             sway.duration = 2.4 + Double(abs(p.object.id.hashValue % 10)) / 10
-            sway.autoreverses = true; sway.repeatCount = .infinity
+            sway.autoreverses = true; sway.repeatCount = .infinity; sway.preferredFrameRateRange = .decor
             sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             picture.add(sway, forKey: "sway")
         }
         if p.object.kind == "valentine/cupid" { // hovering on his wings
             let float = CABasicAnimation(keyPath: "transform.translation.y")
-            float.fromValue = -2; float.toValue = 3; float.duration = 1.1; float.autoreverses = true; float.repeatCount = .infinity
+            float.fromValue = -2; float.toValue = 3; float.duration = 1.1; float.autoreverses = true; float.repeatCount = .infinity; float.preferredFrameRateRange = .decor
             float.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             picture.add(float, forKey: "float")
         }
@@ -1216,7 +1238,7 @@ final class WorldRenderer {
                 glint.backgroundColor = CGColor(srgbRed: 1, green: 0.98, blue: 0.8, alpha: 1)
                 glint.shadowColor = CGColor(srgbRed: 1, green: 0.9, blue: 0.4, alpha: 1); glint.shadowOpacity = 1; glint.shadowRadius = d; glint.shadowOffset = .zero
                 let blink = CABasicAnimation(keyPath: "opacity"); blink.fromValue = 0; blink.toValue = 1
-                blink.duration = 0.6 + Double(k) * 0.23; blink.autoreverses = true; blink.repeatCount = .infinity; blink.timeOffset = Double(k) * 0.4
+                blink.duration = 0.6 + Double(k) * 0.23; blink.autoreverses = true; blink.repeatCount = .infinity; blink.preferredFrameRateRange = .decor; blink.timeOffset = Double(k) * 0.4
                 glint.add(blink, forKey: "blink")
                 node.addSublayer(glint)
             }
@@ -1226,7 +1248,7 @@ final class WorldRenderer {
             picture.position = CGPoint(x: size.width / 2, y: size.height * 0.02)
             let sway = CABasicAnimation(keyPath: "transform.rotation")
             sway.fromValue = -0.035; sway.toValue = 0.035; sway.duration = 2.6 + Double(abs(p.object.id.hashValue % 10)) / 10
-            sway.autoreverses = true; sway.repeatCount = .infinity; sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            sway.autoreverses = true; sway.repeatCount = .infinity; sway.preferredFrameRateRange = .decor; sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             picture.add(sway, forKey: "sway")
         }
         if p.object.kind == "stpatrick/clover" || p.object.kind == "stpatrick/hat" { // swaying in the breeze
@@ -1234,7 +1256,7 @@ final class WorldRenderer {
             picture.position = CGPoint(x: size.width / 2, y: size.height * 0.02)
             let sway = CABasicAnimation(keyPath: "transform.rotation")
             sway.fromValue = -0.05; sway.toValue = 0.05; sway.duration = 1.8 + Double(abs(p.object.id.hashValue % 10)) / 10
-            sway.autoreverses = true; sway.repeatCount = .infinity; sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+            sway.autoreverses = true; sway.repeatCount = .infinity; sway.preferredFrameRateRange = .decor; sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             picture.add(sway, forKey: "sway")
         }
         if p.object.kind == "stpatrick/leprechaun" { // jigging on the spot: hop, kick, hop
@@ -1243,16 +1265,16 @@ final class WorldRenderer {
             }
             if frames.count == 2 {
                 let anim = CAKeyframeAnimation(keyPath: "contents")
-                anim.values = frames; anim.calculationMode = .discrete; anim.duration = 0.5; anim.repeatCount = .infinity
+                anim.values = frames; anim.calculationMode = .discrete; anim.duration = 0.5; anim.repeatCount = .infinity; anim.preferredFrameRateRange = .decor
                 picture.add(anim, forKey: "jig")
                 let hop = CAKeyframeAnimation(keyPath: "transform.translation.y")
-                hop.values = [0, 4, 0]; hop.duration = 0.25; hop.repeatCount = .infinity
+                hop.values = [0, 4, 0]; hop.duration = 0.25; hop.repeatCount = .infinity; hop.preferredFrameRateRange = .decor
                 picture.add(hop, forKey: "hop")
             }
         }
         if p.object.kind == "halloween/ghost" || p.object.kind == "halloween/witch" { // hovering
             let float = CABasicAnimation(keyPath: "transform.translation.y")
-            float.fromValue = -2; float.toValue = 4; float.duration = 1.6; float.autoreverses = true; float.repeatCount = .infinity
+            float.fromValue = -2; float.toValue = 4; float.duration = 1.6; float.autoreverses = true; float.repeatCount = .infinity; float.preferredFrameRateRange = .decor
             float.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             picture.add(float, forKey: "float")
             picture.opacity = p.object.kind == "halloween/ghost" ? 0.9 : 1
@@ -1261,7 +1283,7 @@ final class WorldRenderer {
             let float = CABasicAnimation(keyPath: "transform.translation.y")
             float.fromValue = -1.5; float.toValue = 2
             float.duration = 1.8 + Double(abs(p.object.id.hashValue % 10)) / 20
-            float.autoreverses = true; float.repeatCount = .infinity
+            float.autoreverses = true; float.repeatCount = .infinity; float.preferredFrameRateRange = .decor
             float.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
             picture.add(float, forKey: "float")
         }
@@ -1276,7 +1298,7 @@ final class WorldRenderer {
                 glint.shadowColor = CGColor(gray: 1, alpha: 1); glint.shadowOpacity = 1; glint.shadowRadius = d; glint.shadowOffset = .zero
                 let blink = CABasicAnimation(keyPath: "opacity")
                 blink.fromValue = 0; blink.toValue = 1
-                blink.duration = 0.5 + Double(k) * 0.17; blink.autoreverses = true; blink.repeatCount = .infinity
+                blink.duration = 0.5 + Double(k) * 0.17; blink.autoreverses = true; blink.repeatCount = .infinity; blink.preferredFrameRateRange = .decor
                 blink.timeOffset = Double(k) * 0.3
                 glint.add(blink, forKey: "blink")
                 node.addSublayer(glint)
@@ -1285,20 +1307,35 @@ final class WorldRenderer {
         if WorldArt.isHouse(p.object.kind) { addDoor(to: node, image: p.art.image, size: size) }
         for (i, light) in p.art.lights.enumerated() {
             let glow = CALayer()
-            let color: CGColor = ["R": CGColor(srgbRed: 1, green: 0.35, blue: 0.3, alpha: 1), "G": CGColor(srgbRed: 0.4, green: 1, blue: 0.5, alpha: 1),
-                                  "B": CGColor(srgbRed: 0.45, green: 0.65, blue: 1, alpha: 1)][light.color] ?? CGColor(srgbRed: 1, green: 0.85, blue: 0.4, alpha: 1)
-            let d = max(8, size.height * 0.07)
+            let d = (WorldArt.isHouse(p.object.kind) ? max(3, size.height * 0.03) : max(8, size.height * 0.07)) * 2.6 // (a house's bulbs are small)
             glow.frame = CGRect(x: light.at.x * size.width - d / 2, y: light.at.y * size.height - d / 2, width: d, height: d)
-            glow.cornerRadius = d / 2
-            glow.backgroundColor = color.copy(alpha: 0.45)
-            glow.shadowColor = color; glow.shadowOpacity = 1; glow.shadowRadius = d * 0.6; glow.shadowOffset = .zero
+            glow.contents = Self.glowImage(light.color) // a drawn glow: a live shadow per bulb kept the window server busy
             let twinkle = CABasicAnimation(keyPath: "opacity") // runs in the window server: no CPU
             twinkle.fromValue = 1; twinkle.toValue = 0.25
-            twinkle.duration = 0.7 + Double(i % 4) * 0.23; twinkle.autoreverses = true; twinkle.repeatCount = .infinity
+            twinkle.duration = 0.7 + Double(i % 4) * 0.23; twinkle.autoreverses = true; twinkle.repeatCount = .infinity; twinkle.preferredFrameRateRange = .decor
             twinkle.timeOffset = Double(i) * 0.37
             glow.add(twinkle, forKey: "twinkle")
             node.addSublayer(glow)
         }
+    }
+
+    /// A bulb's glow ("R", "G", "B", or warm yellow): a bright middle fading out, drawn once per colour.
+    private static var glows: [String: CGImage] = [:]
+    private static func glowImage(_ color: String) -> CGImage {
+        if let ready = glows[color] { return ready }
+        let rgb: (CGFloat, CGFloat, CGFloat) = ["R": (1, 0.35, 0.3), "G": (0.4, 1, 0.5), "B": (0.45, 0.65, 1)][color] ?? (1, 0.85, 0.4)
+        let n = 64
+        let ctx = CGContext(data: nil, width: n, height: n, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        let stops: [(CGFloat, CGFloat)] = [(0, 0.85), (0.2, 0.6), (0.45, 0.22), (1, 0)]
+        let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  colors: stops.map { CGColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: $0.1) } as CFArray,
+                                  locations: stops.map(\.0))!
+        let c = CGPoint(x: CGFloat(n) / 2, y: CGFloat(n) / 2)
+        ctx.drawRadialGradient(gradient, startCenter: c, startRadius: 0, endCenter: c, endRadius: CGFloat(n) / 2, options: [])
+        let image = ctx.makeImage()!
+        glows[color] = image
+        return image
     }
 
     /// The occlusion group for something standing on `surface` at `x`: hidden by exactly the windows that hide the
@@ -1475,4 +1512,21 @@ final class WorldRenderer {
         }
         CATransaction.commit()
     }
+}
+
+/// Every frame the scene is laid out again, but a layer is only touched when something about it really changed:
+/// setting a property, even to the value it has, sends the layer to the window server, which then draws the whole
+/// window again (60 times a second, for a scene where nothing moved).
+extension CALayer {
+    func setPosition(_ p: CGPoint) { if position != p { position = p } }
+    func setZ(_ z: CGFloat) { if zPosition != z { zPosition = z } }
+    func setHidden(_ h: Bool) { if isHidden != h { isHidden = h } }
+    func setOpacity(_ o: Float) { if opacity != o { opacity = o } }
+    func setAffine(_ t: CGAffineTransform) { if affineTransform() != t { setAffineTransform(t) } }
+}
+
+extension CAFrameRateRange {
+    /// For decorations that loop for ever (twinkling bulbs, swaying palms): 24 frames a second is plenty, and the
+    /// window server then redraws their windows that often — not at the display's 60 or 120.
+    static let decor = CAFrameRateRange(minimum: 10, maximum: 30, preferred: 24)
 }

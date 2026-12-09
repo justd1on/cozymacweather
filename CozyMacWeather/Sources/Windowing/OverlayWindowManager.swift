@@ -1,5 +1,6 @@
 import AppKit
 import MetalKit
+import simd
 import SwiftUI
 
 /// Borderless, transparent, click-through window covering one whole display on every Space.
@@ -29,6 +30,9 @@ class ClickThroughWindow: NSPanel {
 /// Dock — so the Christmas cast stays visible even when maximised windows hide the desktop.
 final class CharacterWindow: ClickThroughWindow {
     private let actors = CALayer(), glassLayer = CALayer()
+    /// Where a loaded cannon will shoot (dashed), over everything placed.
+    private let flightLayer = CAShapeLayer(), flightEdge = CAShapeLayer()
+    private var shownFlights: [CGPoint] = []
     private let world: WorldRenderer
     private let displayName: String
     /// Where everything in the world is right now (houses for Santa, surfaces for the editor).
@@ -48,6 +52,15 @@ final class CharacterWindow: ClickThroughWindow {
         for layer in [actors, glassLayer] {
             layer.frame = view.bounds
             view.layer?.addSublayer(layer)
+        }
+        for (layer, color, width) in [(flightEdge, CGColor(gray: 0.08, alpha: 0.5), CGFloat(4.5)), (flightLayer, CGColor(gray: 1, alpha: 0.95), 2.2)] {
+            layer.frame = view.bounds
+            layer.fillColor = nil
+            layer.strokeColor = color
+            layer.lineWidth = width
+            layer.lineCap = .round
+            layer.lineDashPattern = [7, 7]
+            view.layer?.insertSublayer(layer, below: actors)
         }
         contentView = view
     }
@@ -172,7 +185,8 @@ final class CharacterWindow: ClickThroughWindow {
     func personSpots() -> [CharacterEngine.PersonSpot] {
         (worldLayout?.placed ?? []).compactMap { p in
             let santa = p.object.kind == WorldArt.santa
-            if santa, !WeatherSettings.shared.santaUnlocked { return nil } // locked again: he has to be earned first
+            // (Santa is locked again at every launch, but one already put out in a scene stays: only the palette
+            // waits until he's caught again.)
             guard let style = santa ? .man : WorldArt.personStyle(p.object.kind) else { return nil }
             // Made bigger or smaller in Theme Studio: the character is drawn that much bigger or smaller.
             let size = Float(p.object.height / (santa ? 60 : 50))
@@ -182,6 +196,37 @@ final class CharacterWindow: ClickThroughWindow {
             guard let surface = surfaceID(of: p) else { return nil }
             return CharacterEngine.PersonSpot(id: p.object.id, style: style, santa: santa, surface: surface, x: Float(p.base.x), size: size)
         }
+    }
+
+    /// Christmas Cannons placed in Theme Studio.
+    func cannonSpots() -> [CharacterEngine.CannonSpot] {
+        (worldLayout?.placed ?? []).compactMap { p in
+            guard p.object.kind == Cannon.kind else { return nil }
+            let g = Cannon.geometry(p)
+            return CharacterEngine.CannonSpot(id: p.object.id, mouth: SIMD2(Float(g.mouth.x), Float(g.mouth.y)),
+                                              velocity: SIMD2(Float(g.velocity.dx), Float(g.velocity.dy)), radius: Float(g.catchRadius))
+        }
+    }
+
+    /// Reindeer placed in Theme Studio (they can be picked up and thrown into a cannon).
+    func animalSpots() -> [CharacterEngine.AnimalSpot] {
+        (worldLayout?.placed ?? []).compactMap { p in
+            guard Cannon.isAnimal(p.object.kind) else { return nil }
+            return CharacterEngine.AnimalSpot(id: p.object.id, frame: p.frame, base: SIMD2(Float(p.base.x), Float(p.base.y)),
+                                              height: Float(p.size.height))
+        }
+    }
+
+    /// The dashed flights of the loaded cannons (only redrawn when they change).
+    func showFlights(_ flights: [UUID: [CGPoint]]) {
+        let all = flights.keys.sorted { $0.uuidString < $1.uuidString }.flatMap { flights[$0] ?? [] }
+        guard all != shownFlights else { return }
+        shownFlights = all
+        let path = CGMutablePath()
+        for points in flights.values where points.count > 1 { path.addLines(between: points) }
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        flightLayer.path = path; flightEdge.path = path
+        CATransaction.commit()
     }
 
     /// Snowplows placed in Theme Studio.
@@ -257,21 +302,21 @@ final class CharacterWindow: ClickThroughWindow {
                 if puppet.superlayer !== slot { slot.addSublayer(puppet) }
                 // The pane shows shoulders to pompom (puppet units 24…64), the waving mitten beside the head.
                 let k = slot.bounds.height / 40
-                puppet.position = CGPoint(x: slot.bounds.midX + 3.5 * k, y: -24 * k)
-                puppet.setAffineTransform(CGAffineTransform(scaleX: k, y: k))
+                puppet.setPosition(CGPoint(x: slot.bounds.midX + 3.5 * k, y: -24 * k))
+                puppet.setAffine(CGAffineTransform(scaleX: k, y: k))
             } else if let house = frame.doorway, let slot = world.doorSlot(of: house) {
                 // Going through the door: the frame hides whatever isn't in the doorway.
                 if puppet.superlayer !== slot { slot.addSublayer(puppet) }
-                puppet.position = slot.convert(CGPoint(x: CGFloat(frame.origin.x), y: CGFloat(frame.origin.y)), from: actors)
-                puppet.setAffineTransform(CGAffineTransform(scaleX: flip * size, y: size))
+                puppet.setPosition(slot.convert(CGPoint(x: CGFloat(frame.origin.x), y: CGFloat(frame.origin.y)), from: actors))
+                puppet.setAffine(CGAffineTransform(scaleX: flip * size, y: size))
             } else {
                 // Drawn with what it stands on, so it's hidden behind the same windows (in the air: above all).
                 let host = world.host(for: frame.surface, x: CGFloat(frame.origin.x)) ?? actors
                 if puppet.superlayer !== host { host.addSublayer(puppet) }
-                puppet.position = CGPoint(x: CGFloat(frame.origin.x), y: CGFloat(frame.origin.y))
-                puppet.setAffineTransform(CGAffineTransform(scaleX: flip * size, y: size))
+                puppet.setPosition(CGPoint(x: CGFloat(frame.origin.x), y: CGFloat(frame.origin.y)))
+                puppet.setAffine(CGAffineTransform(scaleX: flip * size, y: size))
             }
-            puppet.opacity = frame.alpha
+            puppet.setOpacity(frame.alpha)
             puppet.apply(PuppetSolver.solve(frame.pose, rig: puppet.rig))
         }
         for (id, layer) in puppetLayers where !live.contains(id) {
@@ -293,17 +338,25 @@ final class CharacterWindow: ClickThroughWindow {
                 }()
                 let host = sprite.sky ? world.sky : sprite.host.flatMap { world.host(ofObject: $0) } ?? parent // e.g. the sleigh on a hidden roof
                 if layer.superlayer !== host { host.addSublayer(layer) }
-                if layer.name != sprite.sprite {
+                let size = sprite.size
+                if sprite.sprite.hasPrefix("xmas/snowplow") { // drawn as vectors at exactly its size: sharp, thin outline
+                    let name = "\(sprite.sprite)@\(Int(CGFloat(size.y) * backingScaleFactor))"
+                    if layer.name != name {
+                        layer.name = name
+                        layer.contents = PlowArt.image(pixels: Int(CGFloat(size.y) * backingScaleFactor), lit: !sprite.sprite.hasSuffix("_1"),
+                                                       outline: 1.3 * backingScaleFactor)
+                    }
+                } else if layer.name != sprite.sprite {
                     layer.name = sprite.sprite
                     layer.contents = image.cgImage(forProposedRect: nil, context: nil, hints: nil)
                 }
-                let size = sprite.size
-                layer.bounds = CGRect(x: 0, y: 0, width: CGFloat(size.x), height: CGFloat(size.y))
-                layer.position = CGPoint(x: CGFloat(sprite.bottom.x), y: CGFloat(sprite.bottom.y + size.y / 2))
+                let bounds = CGRect(x: 0, y: 0, width: CGFloat(size.x), height: CGFloat(size.y))
+                if layer.bounds != bounds { layer.bounds = bounds }
+                layer.setPosition(CGPoint(x: CGFloat(sprite.bottom.x), y: CGFloat(sprite.bottom.y + size.y / 2)))
                 var t = CATransform3DMakeRotation(CGFloat(sprite.rotation), 0, 0, 1)
                 if sprite.flip { t = CATransform3DScale(t, -1, 1, 1) }
-                layer.transform = t
-                layer.opacity = sprite.alpha
+                if !CATransform3DEqualToTransform(layer.transform, t) { layer.transform = t }
+                layer.setOpacity(sprite.alpha)
             }
         }
         for (id, layer) in layers where !seen.contains(id) {
@@ -311,6 +364,15 @@ final class CharacterWindow: ClickThroughWindow {
             layers[id] = nil
         }
         CATransaction.commit()
+    }
+}
+
+/// Receives the weather clock's frames (CAMetalDisplayLink wants an NSObject delegate).
+private final class WeatherClockTarget: NSObject, CAMetalDisplayLinkDelegate {
+    weak var window: OverlayWindow?
+    init(_ window: OverlayWindow) { self.window = window }
+    func metalDisplayLink(_ link: CAMetalDisplayLink, needsUpdate update: CAMetalDisplayLink.Update) {
+        MainActor.assumeIsolated { window?.tick(at: update.targetPresentationTimestamp, drawable: update.drawable) }
     }
 }
 
@@ -332,6 +394,12 @@ final class OverlayWindow: ClickThroughWindow {
         // Selective click-through: only take the mouse while it hovers a toy or a rollable drift.
         renderer.onMouseCapture = { [weak self] capture in // over a drift or a toy: it takes the mouse — with a film,
             self?.ignoresMouseEvents = !capture             // so a click on a see-through spot isn't passed to the desktop
+            // Snow behind everything sits under the Desktop's folders, whose window takes every click: lifted just
+            // over them while the pointer is on a drift or a toy, so they can still be rolled and thrown.
+            if let self, WeatherSettings.shared.layer == .behind {
+                let behind = OverlayLayer.behind.windowLevel, lifted = NSWindow.Level(rawValue: behind.rawValue + 2)
+                if self.level == behind || self.level == lifted { self.level = capture ? lifted : behind }
+            }
             if WeatherSettings.shared.isDrawingCloud == false { self?.backgroundColor = capture ? NSColor(white: 0, alpha: 0.012) : .clear }
         }
         renderer.toys.onCloudClicked = { [weak self] id, rect in self?.showCloudControls(id: id, rect: rect) }
@@ -341,9 +409,21 @@ final class OverlayWindow: ClickThroughWindow {
             renderer?.characters.houses = characters.houseSpots() // Santa visits houses; people go in and out of them
             renderer?.characters.people = characters.personSpots()
             renderer?.characters.plows = characters.plowSpots()
+            renderer?.characters.cannons = characters.cannonSpots()
+            renderer?.characters.animals = characters.animalSpots()
+            characters.showFlights(renderer?.characters.flights ?? [:])
             renderer?.characters.props = characters.propSpots()
             characters.showDoors(renderer?.characters.doors ?? [:])
             renderer?.particles.bins.syncIslands(characters.islandEdges())
+        }
+        renderer.characters.onSnowBlast = { [weak self] p in
+            guard let self else { return nil }
+            let s = WeatherSettings.shared
+            return self.snowBlast.fire(at: p, fps: s.isLowPower ? 30 : s.maxPerformance ? self.displayScreen.maximumFramesPerSecond : 60)
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            self?.snowBlast.prepare()
+            if screen == NSScreen.screens.first { Sound.preload([.land, .snowCrunch, .whoosh, .swoosh, .dizzy, .unlock, .grunt]) }
         }
         renderer.onCharacterCapture = { capture in
             characters.ignoresMouseEvents = !capture
@@ -385,6 +465,9 @@ final class OverlayWindow: ClickThroughWindow {
         metalView.autoResizeDrawable = false
         metalView.drawableSize = MetalRenderer.drawableSize(for: frame.size, backingScale: screen.backingScaleFactor)
         metalView.delegate = renderer
+        // Drawn by the display's own clock (see `frame(_:)`), not the view's timer.
+        metalView.isPaused = true
+        metalView.enableSetNeedsDisplay = false
 
         let container = NSView(frame: CGRect(origin: .zero, size: frame.size))
         container.wantsLayer = true
@@ -408,6 +491,8 @@ final class OverlayWindow: ClickThroughWindow {
     }
 
     private var occlusionObserver: NSObjectProtocol?
+    /// Santa's snow blast on this display (its window exists only while it plays).
+    private(set) lazy var snowBlast = SnowBlast(screen: displayScreen)
     private let banner = CATextLayer()
     /// Rain's thunderstorms on this display (the main display makes the thunder).
     /// Summer's seagulls (on the main display).
@@ -755,44 +840,149 @@ final class OverlayWindow: ClickThroughWindow {
 
     /// Paused by the app (user pause, sleep, a full-screen app).
     var suspended = false { didSet { refreshPause() } }
+    /// The weather isn't drawn (hidden or covered); the characters may still run.
+    private var drawPaused = true
 
     /// A hidden window must not draw: asking a covered CAMetalLayer for a drawable can block the main thread for up
     /// to a second, which froze the whole app whenever maximised windows hid the weather.
     func refreshPause() {
-        metalView.isPaused = suspended || !occlusionState.contains(.visible)
+        drawPaused = suspended || !occlusionState.contains(.visible)
+        pauseClocks()
     }
 
     /// Re-levelling or re-ordering changes visibility before AppKit reports it: pause now, re-check shortly.
     func pauseWhileReordering() {
-        metalView.isPaused = true
+        drawPaused = true
+        pauseClocks()
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in self?.refreshPause() }
     }
 
+    /// Drawing: the weather's clock runs everything. Weather hidden: the plain clock keeps the characters going.
+    private func pauseClocks() {
+        weatherClock?.isPaused = drawPaused
+        clock?.isPaused = suspended || !drawPaused
+    }
+
     override func close() {
-        characterClock?.invalidate()
-        characterClock = nil
+        snowBlast.stop()
+        clock?.invalidate()
+        clock = nil
+        weatherClock?.invalidate()
+        weatherClock = nil
         if let occlusionObserver { NotificationCenter.default.removeObserver(occlusionObserver) }
         occlusionObserver = nil
-        metalView.isPaused = true
+        drawPaused = true
         metalView.delegate = nil
         super.close()
     }
 
-    private var characterClock: Timer?
+    /// One clock for everything on this display, ticking with the display itself (60 or 120 times a second, in step
+    /// with each refresh): the characters, the world and the weather move together, every frame evenly spaced.
+    /// (Before: the weather on the view's own 30 Hz timer and the characters on a separate run-loop timer, which
+    /// drifted against the display and made motion judder.)
+    private var clock: CADisplayLink?
+    /// The weather's clock: hands over a drawable ready for each refresh, so the main thread never waits for one
+    /// (asking the layer for the next drawable blocked it for 12–30 ms a frame and halved the frame rate).
+    private var weatherClock: CAMetalDisplayLink?
+    private lazy var weatherClockTarget = WeatherClockTarget(self)
 
-    /// Runs the characters at 30 Hz while their layer is on screen.
-    func updateCharacterClock() {
-        let needed = characterWindow.isVisible
-        if needed, characterClock == nil {
-            let clock = Timer(timeInterval: 1.0 / 30, repeats: true) { [weak self] _ in
-                MainActor.assumeIsolated { self?.renderer.tickCharacters() }
-            }
-            RunLoop.main.add(clock, forMode: .common) // keeps going during window drags and menu tracking
-            characterClock = clock
-        } else if !needed, let clock = characterClock {
-            clock.invalidate()
-            characterClock = nil
+    /// Normal mode adapts: smooth (60) while something moves fast — the pointer, a dragged window or toy, Santa
+    /// flying or falling — and calm (30) when only the snow drifts down, which looks the same and costs half.
+    /// (Low Power: always 30; Max Performance: always the display's top rate.)
+    var adaptive = false
+    private(set) var calm = false
+    static let calmFPS = 30, smoothFPS = 60
+    private var smoothUntil: CFTimeInterval = 0
+    private var lastMouse = NSPoint.zero
+    private var lastSpots: [Int: SIMD2<Float>] = [:]
+    private var lastAdapt: CFTimeInterval = 0
+
+    private func adaptFrameRate(at time: CFTimeInterval) {
+        guard adaptive else { return }
+        let dt = time - lastAdapt
+        lastAdapt = time
+        let mouse = NSEvent.mouseLocation
+        var moving = mouse != lastMouse || NSEvent.pressedMouseButtons != 0 || renderer.toys.isBusy || Cannon.isBusy(time: time)
+        lastMouse = mouse
+        // Characters moving fast (a walk is slow enough for 30; a flight or a fall isn't).
+        var spots: [Int: SIMD2<Float>] = [:]
+        for s in renderer.characters.sprites { spots[s.id] = s.bottom }
+        for p in renderer.characters.puppets { spots[100_000 + p.id] = p.origin }
+        if dt > 0, dt < 0.2 {
+            let limit = Float(140 * dt)
+            for (id, p) in spots { if let q = lastSpots[id], simd_distance(p, q) > limit { moving = true; break } }
         }
+        lastSpots = spots
+        if moving { smoothUntil = time + 1.5 }
+        let nowCalm = time > smoothUntil
+        if nowCalm != calm {
+            calm = nowCalm
+            updateClock(fps: calm ? Self.calmFPS : Self.smoothFPS)
+        }
+    }
+
+    /// Starts the clocks (once), at `fps` frames a second at most.
+    func updateClock(fps: Int) {
+        if clock == nil, let layer = metalView.layer as? CAMetalLayer {
+            let link = displayScreen.displayLink(target: self, selector: #selector(frame(_:)))
+            link.add(to: .main, forMode: .common) // keeps going during window drags and menu tracking
+            clock = link
+            layer.maximumDrawableCount = 3
+            let weather = CAMetalDisplayLink(metalLayer: layer)
+            weather.delegate = weatherClockTarget
+            weather.preferredFrameLatency = 1
+            weather.add(to: .main, forMode: .common)
+            weatherClock = weather
+        }
+        let top = Float(min(fps, max(displayScreen.maximumFramesPerSecond, 30)))
+        let range = CAFrameRateRange(minimum: top, maximum: top, preferred: top)
+        if clock?.preferredFrameRateRange != range { clock?.preferredFrameRateRange = range }
+        if weatherClock?.preferredFrameRateRange != range { weatherClock?.preferredFrameRateRange = range }
+        #if DEBUG
+        if CommandLine.arguments.contains("--fps-log") {
+            FileHandle.standardError.write("clock fps \(fps) top \(top) screen max \(displayScreen.maximumFramesPerSecond) lowPower \(WeatherSettings.shared.isLowPower)\n".data(using: .utf8)!)
+        }
+        #endif
+        pauseClocks()
+    }
+
+    #if DEBUG
+    private var fpsStart: CFTimeInterval = 0, fpsLast: CFTimeInterval = 0, fpsFrames = 0, fpsWorst: CFTimeInterval = 0
+    private var fpsWork: CFTimeInterval = 0, fpsWorkMax: CFTimeInterval = 0, fpsChars: CFTimeInterval = 0
+    #endif
+
+    @objc private func frame(_ link: CADisplayLink) { tick(at: link.targetTimestamp, drawable: nil) }
+
+    /// One frame at `time` (when it will be on screen: motion lands exactly there); with a drawable, the weather too.
+    fileprivate func tick(at time: CFTimeInterval, drawable: CAMetalDrawable?) {
+        #if DEBUG // dev aid: `--fps-log` — frames per second and the longest gap, every 2 s
+        if CommandLine.arguments.contains("--fps-log") {
+            fpsFrames += 1; fpsWorst = max(fpsWorst, time - fpsLast); fpsLast = time
+            if time - fpsStart >= 2 {
+                FileHandle.standardError.write(String(format: "fps %.1f worst %.1f ms drawn %@ work avg %.2f max %.2f chars avg %.2f ms gpu %.2f ms wait %.2f ms\n",
+                                                      Double(fpsFrames) / (time - fpsStart), fpsWorst * 1000, drawPaused ? "no" : "yes",
+                                                      fpsWork / Double(max(fpsFrames, 1)) * 1000, fpsWorkMax * 1000,
+                                                      fpsChars / Double(max(fpsFrames, 1)) * 1000, MetalRenderer.gpuTime * 1000,
+                                                      MetalRenderer.drawableWait * 1000).data(using: .utf8)!)
+                fpsStart = time; fpsFrames = 0; fpsWorst = 0; fpsWork = 0; fpsWorkMax = 0; fpsChars = 0
+            }
+        }
+        #endif
+        #if DEBUG
+        let t0 = CACurrentMediaTime()
+        defer {
+            let t2 = CACurrentMediaTime()
+            fpsWork += t2 - t0; fpsWorkMax = max(fpsWorkMax, t2 - t0)
+        }
+        #endif
+        if characterWindow.isVisible, !CommandLine.arguments.contains("--no-chars-test") { renderer.tickCharacters(at: time) }
+        adaptFrameRate(at: time)
+        #if DEBUG
+        fpsChars += CACurrentMediaTime() - t0
+        #endif
+        guard let drawable, !drawPaused else { return }
+        renderer.frameTime = time
+        renderer.render(size: metalView.bounds.size, visible: true) { drawable }
     }
 
     override func sendEvent(_ event: NSEvent) {
@@ -1038,9 +1228,10 @@ final class OverlayWindowManager {
             if drawing { overlay.ignoresMouseEvents = false }
             // Drawing a cloud: an invisible film so clicks on empty sky aren't passed through to the desktop.
             overlay.backgroundColor = drawing ? NSColor(white: 0, alpha: 0.012) : .clear
-            let fps = lowPower ? 20 : maxPerformance ? overlay.displayScreen.maximumFramesPerSecond : 30
-            if overlay.metalView.preferredFramesPerSecond != fps { overlay.metalView.preferredFramesPerSecond = fps }
+            let fps = lowPower ? 30 : maxPerformance ? overlay.displayScreen.maximumFramesPerSecond : 60
             overlay.suspended = hidden
+            overlay.adaptive = !lowPower && !maxPerformance
+            overlay.updateClock(fps: overlay.adaptive && overlay.calm ? OverlayWindow.calmFPS : fps)
             if hidden {
                 if overlay.isVisible { overlay.orderOut(nil) }
             } else if !drawing, let lifted {
@@ -1062,7 +1253,6 @@ final class OverlayWindowManager {
             } else if !cast.isVisible {
                 cast.orderFrontRegardless()
             }
-            overlay.updateCharacterClock()
             // Rain: thunderstorms (while the theme is on and they're wanted).
             overlay.storm.setEnabled(!hidden && s.effectiveTheme == .rain && ThemeStore.shared.live.storms)
             overlay.spooky.setEnabled(!hidden && s.effectiveTheme == .halloween && overlay.displayScreen == NSScreen.screens.first,

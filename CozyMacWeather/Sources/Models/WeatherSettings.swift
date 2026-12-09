@@ -5,12 +5,14 @@ enum OverlayLayer: String, CaseIterable, Identifiable {
     case behind, front
 
     var id: Self { self }
-    var title: String { self == .behind ? "Behind open windows" : "In front of open windows" }
+    var title: String { self == .behind ? "Behind everything" : "In front of everything" }
 
+    /// Behind everything: just over the wallpaper, under the Desktop's folders, open windows and all that's built
+    /// (that lives in the `.floating` characters window). In front of everything: over that window too.
     var windowLevel: NSWindow.Level {
         switch self {
-        case .behind: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) + 1)
-        case .front: .floating
+        case .behind: NSWindow.Level(rawValue: Int(CGWindowLevelForKey(.desktopIconWindow)) - 1)
+        case .front: NSWindow.Level(rawValue: NSWindow.Level.floating.rawValue + 1)
         }
     }
 }

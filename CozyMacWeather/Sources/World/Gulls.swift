@@ -61,7 +61,7 @@ final class Gulls {
             let flap = CAKeyframeAnimation(keyPath: "contents")
             flap.values = [up, down, up, down, up, down, up, up, up, up, up, up]
             flap.calculationMode = .discrete
-            flap.duration = Double.random(in: 2.2...2.8); flap.repeatCount = .infinity
+            flap.duration = Double.random(in: 2.2...2.8); flap.repeatCount = .infinity; flap.preferredFrameRateRange = .decor
             flap.timeOffset = Double(k) * 0.4
             l.add(flap, forKey: "flap")
             let lag = CGFloat(k) * 70, dy = CGFloat(k % 2 == 0 ? k : -k) * 26

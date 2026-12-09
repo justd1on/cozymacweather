@@ -824,7 +824,7 @@ final class PuppetLayer: CALayer {
             layer.anchorPoint = CGPoint(x: art.anchor.x / art.size.width, y: art.anchor.y / art.size.height)
         }
         for (part, layer) in parts {
-            guard var p = placements[part] else { layer.isHidden = true; continue }
+            guard var p = placements[part] else { layer.setHidden(true); continue }
             if part == .shovel { // the work shovel flips to face the way its handle points
                 let mirrored = p.alpha < 0
                 p.alpha = 1
@@ -833,13 +833,13 @@ final class PuppetLayer: CALayer {
                     layer.anchorPoint = CGPoint(x: art.pivot.x / art.size.width, y: art.pivot.y / art.size.height)
                 }
             }
-            layer.isHidden = p.alpha <= 0.01
-            layer.opacity = Float(p.alpha)
-            layer.position = p.position
-            layer.zPosition = p.behind ? -1 : 0
-            layer.setAffineTransform(CGAffineTransform(rotationAngle: p.angle).scaledBy(x: p.scale, y: p.scale))
+            layer.setHidden(p.alpha <= 0.01) // (only what changed: a still figure sends nothing)
+            layer.setOpacity(Float(p.alpha))
+            layer.setPosition(p.position)
+            layer.setZ(p.behind ? -1 : 0)
+            layer.setAffine(CGAffineTransform(rotationAngle: p.angle).scaledBy(x: p.scale, y: p.scale))
             if part == .head || part == .upper {
-                for lid in lids where lid.superlayer === layer { lid.isHidden = p.blink < 0.5 }
+                for lid in lids where lid.superlayer === layer { lid.setHidden(p.blink < 0.5) }
             }
         }
     }

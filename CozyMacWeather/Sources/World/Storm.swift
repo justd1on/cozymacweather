@@ -243,7 +243,7 @@ final class Storm {
         zeus.position = CGPoint(x: x, y: size.height + zeus.bounds.height)
         sky.addSublayer(zeus)
         let float = CABasicAnimation(keyPath: "transform.translation.y")
-        float.fromValue = -3; float.toValue = 3; float.duration = 1.6; float.autoreverses = true; float.repeatCount = .infinity
+        float.fromValue = -3; float.toValue = 3; float.duration = 1.6; float.autoreverses = true; float.repeatCount = .infinity; float.preferredFrameRateRange = .decor
         float.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
         zeus.add(float, forKey: "float")
         move(zeus, to: rest, seconds: 2.2, ease: .easeOut)

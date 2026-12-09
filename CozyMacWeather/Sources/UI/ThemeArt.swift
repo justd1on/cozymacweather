@@ -52,7 +52,7 @@ enum SpriteLibrary {
 
     /// The sprites the theme illustrations use, loaded once.
     static let shared: [String: Sprite] = {
-        let names = ["npcs_props/tree_0", "npcs_props/tree_1", "npcs_props/cabin_small", "npcs_props/lantern_ground",
+        let names = ["npcs_props/tree_0", "npcs_props/tree_1", "world/house_xmas2", "npcs_props/lantern_ground",
                      "npcs_props/drift_s", "interactions_splats/snowman_walk", "reindeer/arrival_1",
                      "newyear/champagne", "newyear/glasses", "newyear/balloon_gold", "newyear/balloon_red",
                      "newyear/balloon_silver", "newyear/rocket_box", "newyear/disco_ball", "newyear/cork",
@@ -246,7 +246,7 @@ private struct Painter {
             night(&ctx)
             ground(&ctx)
             sprite(&ctx, "npcs_props/tree_1", x: w * 0.15, bottom: h * 0.88, height: h * 0.40)
-            sprite(&ctx, "npcs_props/cabin_small", x: w * 0.52, bottom: h * 0.92, height: h * 0.50)
+            sprite(&ctx, "world/house_xmas2", x: w * 0.52, bottom: h * 0.92, height: h * 0.50)
             sprite(&ctx, "npcs_props/lantern_ground", x: w * 0.74, bottom: h * 0.90, height: h * 0.14)
             sprite(&ctx, "npcs_props/tree_0", x: w * 0.88, bottom: h * 0.90, height: h * 0.36)
             snow(&ctx, 40)

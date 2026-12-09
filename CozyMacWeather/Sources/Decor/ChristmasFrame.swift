@@ -67,7 +67,7 @@ private final class ChristmasFrameView: NSView {
             twinkle.duration = .random(in: 0.7...1.8, using: &rng)
             twinkle.beginTime = now + .random(in: 0...2, using: &rng)
             twinkle.autoreverses = true
-            twinkle.repeatCount = .infinity
+            twinkle.repeatCount = .infinity; twinkle.preferredFrameRateRange = .decor
             bulb.add(twinkle, forKey: "twinkle")
             layer?.addSublayer(bulb)
         }

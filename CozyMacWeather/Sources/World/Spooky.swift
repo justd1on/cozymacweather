@@ -82,7 +82,7 @@ final class Spooky {
             l.bounds = CGRect(x: 0, y: 0, width: w, height: w * CGFloat(up.height) / CGFloat(up.width))
             let flap = CAKeyframeAnimation(keyPath: "contents")
             flap.values = [up, down]; flap.calculationMode = .discrete
-            flap.duration = Double.random(in: 0.22...0.3); flap.repeatCount = .infinity
+            flap.duration = Double.random(in: 0.22...0.3); flap.repeatCount = .infinity; flap.preferredFrameRateRange = .decor
             flap.timeOffset = Double(k) * 0.07
             l.add(flap, forKey: "flap")
             sky.addSublayer(l)
@@ -241,7 +241,7 @@ final class Spooky {
         let fly = CAKeyframeAnimation(keyPath: "position")
         fly.path = path; fly.duration = 9; fly.calculationMode = .paced
         let bob = CABasicAnimation(keyPath: "transform.rotation"); bob.fromValue = -0.06; bob.toValue = 0.06; bob.duration = 0.6
-        bob.autoreverses = true; bob.repeatCount = .infinity
+        bob.autoreverses = true; bob.repeatCount = .infinity; bob.preferredFrameRateRange = .decor
         CATransaction.begin()
         CATransaction.setCompletionBlock { [weak self] in MainActor.assumeIsolated { l.removeFromSuperlayer(); self?.witchFlying = false } }
         l.position = to

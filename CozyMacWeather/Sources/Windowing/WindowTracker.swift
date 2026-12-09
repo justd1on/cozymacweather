@@ -35,8 +35,34 @@ final class WindowTracker {
     var onUpdate: (() -> Void)?
 
     var isActive = false {
-        didSet { if isActive != oldValue { isActive ? poll() : timer?.invalidate() } }
+        didSet {
+            guard isActive != oldValue else { return }
+            if isActive {
+                poll()
+                // A drag anywhere (a window by its title bar, most often): read the windows every frame from the
+                // first moment, so snow and everything on a window moves with it instead of catching up in jumps.
+                // (Mouse events need no permission to watch.)
+                dragWatch = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDragged, .leftMouseUp]) { _ in
+                    MainActor.assumeIsolated { WindowTracker.shared.mouseDragging() }
+                }
+            } else {
+                timer?.invalidate()
+                if let dragWatch { NSEvent.removeMonitor(dragWatch) }
+                dragWatch = nil
+            }
+        }
     }
+    private var dragWatch: Any?
+
+    /// While the mouse drags: fast polling, at once.
+    private func mouseDragging() {
+        let now = CACurrentMediaTime()
+        fastUntil = max(fastUntil, now + 0.5)
+        if !polling, now - lastPoll >= Self.fastInterval { poll() }
+    }
+
+    /// How often the windows are read while something moves: every frame of a 60 Hz display.
+    private static let fastInterval: CFTimeInterval = 1.0 / 60
 
     private var timer: Timer?
     private var lastPoll: CFTimeInterval = 0
@@ -69,22 +95,46 @@ final class WindowTracker {
         let own = Self.ownWindowIDs()
         let wantsDock = CACurrentMediaTime() - lastDockUpdate > 3 // (a resized Dock is picked up within seconds)
         DispatchQueue.global(qos: .utility).async {
+            let readAt = CACurrentMediaTime()
             let list = Self.readWindows(primaryHeight: primaryHeight, widgetHost: widgetHost, me: me, own: own)
             let dock = wantsDock ? Self.accessibilityDockFrame(primaryHeight: primaryHeight) : nil
             DispatchQueue.main.async {
-                MainActor.assumeIsolated { WindowTracker.shared.finishPoll(list, exactDock: dock, refreshedDock: wantsDock) }
+                MainActor.assumeIsolated { WindowTracker.shared.finishPoll(list, exactDock: dock, refreshedDock: wantsDock, readAt: readAt) }
             }
         }
     }
 
-    private func finishPoll(_ list: [TrackedWindow], exactDock: CGRect?, refreshedDock: Bool) {
+    /// When the last window list was read (its frames are where the windows were then).
+    private var lastRead: CFTimeInterval = 0
+
+    /// A window is being dragged right now (the button is down and windows have been moving).
+    var predicting: Bool { NSEvent.pressedMouseButtons & 1 != 0 && CACurrentMediaTime() < fastUntil && lastRead > 0 }
+
+    /// The windows as they will be at `time` (when the frame being made is on screen): while one is dragged it
+    /// keeps moving between two readings, so each is carried on along its measured velocity — at most 34 ms
+    /// ahead, and only while the button is held (let go, and the window stops: no overshoot).
+    func windows(at time: CFTimeInterval) -> [TrackedWindow] {
+        guard predicting else { return windows }
+        let lead = CGFloat(min(max(time - lastRead, 0), 0.034))
+        return windows.map { w in
+            guard w.velocity != .zero else { return w }
+            var p = w
+            p.frame = w.frame.offsetBy(dx: w.velocity.dx * lead, dy: w.velocity.dy * lead)
+            return p
+        }
+    }
+
+    private func finishPoll(_ list: [TrackedWindow], exactDock: CGRect?, refreshedDock: Bool, readAt: CFTimeInterval) {
         polling = false
         #if DEBUG // dev aid: `--no-windows` (promo shots) — a desktop with no app windows or widgets on it
         let list = CommandLine.arguments.contains("--no-windows") ? [] : list
         #endif
         let now = CACurrentMediaTime()
-        let dt = max(now - lastPoll, 0.016)
+        // Speeds from when the lists were read (not when they arrived here, which jitters).
+        let dt = max(readAt - lastRead, 0.008)
         lastPoll = now
+        lastRead = readAt
+        let previousVelocity = Dictionary(windows.map { ($0.id, $0.velocity) }, uniquingKeysWith: { a, _ in a })
 
         let previous = Dictionary((windows + stack).map { ($0.id, $0.frame) }, uniquingKeysWith: { a, _ in a })
         var moved = false
@@ -94,8 +144,16 @@ final class WindowTracker {
         for i in windows.indices {
             guard let old = previous[windows[i].id] else { continue }
             let frame = windows[i].frame
-            windows[i].velocity = CGVector(dx: (frame.minX - old.minX) / dt, dy: (frame.maxY - old.maxY) / dt)
-            if frame != old { moved = true }
+            guard frame != old else { // the same place twice: read again before the window server moved it, or it stopped
+                let before = previousVelocity[windows[i].id] ?? .zero
+                windows[i].velocity = dt < 0.03 ? CGVector(dx: before.dx * 0.4, dy: before.dy * 0.4) : .zero
+                continue
+            }
+            moved = true
+            let measured = CGVector(dx: (frame.minX - old.minX) / dt, dy: (frame.maxY - old.maxY) / dt)
+            // Smoothed a little (readings come unevenly), unless it just started moving after a pause.
+            let before = dt < 0.25 ? previousVelocity[windows[i].id] ?? .zero : measured
+            windows[i].velocity = CGVector(dx: before.dx * 0.3 + measured.dx * 0.7, dy: before.dy * 0.3 + measured.dy * 0.7)
         }
 
         if refreshedDock {
@@ -113,9 +171,11 @@ final class WindowTracker {
         guard isActive else { return }
         // Poll quickly while something is being dragged so carried snow follows the window smoothly.
         if moved { fastUntil = now + 1 }
-        timer = Timer.scheduledTimer(withTimeInterval: now < fastUntil ? 0.05 : 0.5, repeats: false) { _ in
+        let next = Timer(timeInterval: now < fastUntil ? Self.fastInterval : 0.5, repeats: false) { _ in
             MainActor.assumeIsolated { WindowTracker.shared.poll() }
         }
+        RunLoop.main.add(next, forMode: .common) // also while one of our own windows is being dragged
+        timer = next
     }
 
     /// Current windows, read synchronously (Theme Studio's snapshot of the desktop).

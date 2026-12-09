@@ -15,6 +15,7 @@ final class MetalContext {
     let device: MTLDevice
     let queue: MTLCommandQueue
     let pipeline: MTLRenderPipelineState
+    let library: MTLLibrary
     static let pixelFormat = MTLPixelFormat.bgra8Unorm
 
     private init() {
@@ -26,6 +27,7 @@ final class MetalContext {
 
         do {
             let library = try Self.makeLibrary(device)
+            self.library = library
             let desc = MTLRenderPipelineDescriptor()
             desc.vertexFunction = library.makeFunction(name: "particleVertex")
             desc.fragmentFunction = library.makeFunction(name: "particleFragment")
@@ -39,6 +41,27 @@ final class MetalContext {
             pipeline = try device.makeRenderPipelineState(descriptor: desc)
         } catch {
             fatalError("Failed to build Metal pipeline: \(error)")
+        }
+        prepareBlast()
+    }
+
+    /// Santa's snow blast: one full-screen pass (premultiplied alpha, like the weather). Compiled in the background
+    /// at launch, so the moment he lands never waits for it.
+    private(set) var blastPipeline: MTLRenderPipelineState?
+
+    private func prepareBlast() {
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = library.makeFunction(name: "blastVertex")
+        desc.fragmentFunction = library.makeFunction(name: "blastFragment")
+        let color = desc.colorAttachments[0]!
+        color.pixelFormat = Self.pixelFormat
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.sourceAlphaBlendFactor = .one
+        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        device.makeRenderPipelineState(descriptor: desc) { state, _ in
+            DispatchQueue.main.async { MetalContext.shared.blastPipeline = state }
         }
     }
 
@@ -134,11 +157,14 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
 
     /// The characters live in their own layer above app windows and run on their own clock, so they keep going
     /// even while macOS stops drawing the weather because maximised windows hide it.
-    func tickCharacters() {
-        let now = CACurrentMediaTime()
+    /// When the frame being made will be on screen (the display's clock); nil: now.
+    var frameTime: CFTimeInterval?
+
+    func tickCharacters(at time: CFTimeInterval? = nil) {
+        let now = time ?? CACurrentMediaTime()
         let dt = Float(min(now - charactersTime, 1.0 / 15))
         charactersTime = now
-        particles.bins.sync(screen: screenFrame)
+        particles.bins.sync(screen: screenFrame, at: now)
         let mouse = NSEvent.mouseLocation
         let cursor = SIMD2(Float(mouse.x - screenFrame.minX), Float(mouse.y - screenFrame.minY))
         characters.update(dt: dt, now: now, cursor: cursor)
@@ -151,13 +177,24 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         if particles.bins.released.count > 3000 { particles.bins.released.removeFirst(1000) } // thrown snow waits for the weather
     }
 
+    #if DEBUG
+    nonisolated(unsafe) static var gpuTime: CFTimeInterval = 0
+    nonisolated(unsafe) static var drawableWait: CFTimeInterval = 0
+    #endif
+
     func draw(in view: MTKView) {
-        let now = CACurrentMediaTime()
+        render(size: view.bounds.size, visible: view.window?.occlusionState.contains(.visible) ?? false) { view.currentDrawable }
+    }
+
+    /// One frame: the weather moves on to `frameTime` and is drawn into the drawable `next` gives (the display
+    /// clock hands one over ready, so nothing waits for it).
+    func render(size: CGSize, visible: Bool, drawable next: () -> CAMetalDrawable?) {
+        let now = frameTime ?? CACurrentMediaTime()
         let dt = Float(min(now - lastTime, 1.0 / 15))
         lastTime = now
 
         let settings = WeatherSettings.shared
-        particles.bounds = [Float(view.bounds.width), Float(view.bounds.height)]
+        particles.bounds = [Float(size.width), Float(size.height)]
         let area = particles.bounds.x * particles.bounds.y / (1440 * 900)
         let mode = settings.effectiveMode
         let target = Int(Float(mode.baseParticles) * Float(settings.intensity) * area * (settings.isLowPower ? 0.5 : 1))
@@ -202,11 +239,22 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         }
 
         // Never wait for a drawable of a covered window (it may not come for a second; see OverlayWindow.refreshPause).
-        guard view.window?.occlusionState.contains(.visible) ?? false else { return }
+        guard visible else { return }
         guard inFlight.wait(timeout: .now()) == .success else { return } // GPU still busy: skip, don't block
-        guard let pass = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
-              let commands = context.queue.makeCommandBuffer(),
-              let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else {
+        #if DEBUG
+        let waitStart = CACurrentMediaTime()
+        defer { Self.drawableWait = CACurrentMediaTime() - waitStart }
+        #endif
+        guard let drawable = next(), let commands = context.queue.makeCommandBuffer() else {
+            inFlight.signal()
+            return
+        }
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = drawable.texture
+        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else {
             inFlight.signal()
             return
         }
@@ -234,7 +282,12 @@ final class MetalRenderer: NSObject, MTKViewDelegate {
         encoder.endEncoding()
         commands.present(drawable)
         let semaphore = inFlight
-        commands.addCompletedHandler { _ in semaphore.signal() }
+        commands.addCompletedHandler { done in
+            #if DEBUG
+            MetalRenderer.gpuTime = done.gpuEndTime - done.gpuStartTime
+            #endif
+            semaphore.signal()
+        }
         commands.commit()
     }
 }

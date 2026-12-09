@@ -142,6 +142,19 @@ final class WorldEditor {
         FolderThemer.sync()
     }
 
+    /// Start Over: the scene is emptied and saved that way at once — gone for good. Presets are never touched: one
+    /// that was open is let go of (it stays in Presets as it was), so saving from here on doesn't change it.
+    func startOver() {
+        guard isEditing else { return }
+        preset = nil
+        held = nil; selection = nil
+        draft.world = []
+        draft.folderTheme = nil
+        FolderThemer.sync()
+        save()
+        Sound.play(.swoosh, volume: 0.5)
+    }
+
     /// Keeps the scene on the desktop as a named preset (with a picture of it).
     /// Saves the scene as a new preset, which is then the one being edited. False: the name is empty or taken.
     @discardableResult
@@ -173,6 +186,24 @@ final class WorldEditor {
     func move(_ id: UUID, to p: CGPoint, on screen: NSScreen) {
         guard let layout = layouts[screen.localizedName], let i = draft.world.firstIndex(where: { $0.id == id }) else { return }
         if let spot = anchor(for: draft.world[i].kind, at: p, in: layout, screen: screen, ignoring: id) { draft.world[i].anchor = spot }
+    }
+
+    /// A Christmas Cannon's white dot dragged to `p`: it points that way, and fires harder the farther the dot is.
+    func aimCannon(_ id: UUID, at p: CGPoint, on screen: NSScreen) {
+        guard let layout = layouts[screen.localizedName], let placed = layout.placed.first(where: { $0.object.id == id }),
+              let i = draft.world.firstIndex(where: { $0.id == id }) else { return }
+        let pivot = Cannon.geometry(placed).pivot
+        var a = atan2(Double(p.y - pivot.y), Double(p.x - pivot.x))
+        if a < -.pi / 2 { a += 2 * .pi } // down to the left: past π, not below −π/2
+        draft.world[i].aim = min(max(a, -0.6), .pi + 0.6)
+        let reach = Double(hypot(p.x - pivot.x, p.y - pivot.y))
+        draft.world[i].power = min(max(reach * Self.powerPerPoint, Cannon.powerRange.lowerBound), Cannon.powerRange.upperBound)
+    }
+    /// The aiming dot's distance from the trunnion, in points, per point of firing speed.
+    static let powerPerPoint = 11.0
+    static func aimHandle(_ g: Cannon.Geometry) -> CGPoint {
+        let d = g.power / CGFloat(powerPerPoint)
+        return CGPoint(x: g.pivot.x + g.dir.dx * d, y: g.pivot.y + g.dir.dy * d)
     }
 
     func resize(_ id: UUID, by factor: Double) {
@@ -490,6 +521,7 @@ private final class EditorCanvas: NSView {
     private var pointer: CGPoint?
     private var dragging: UUID?
     private var draggingEnd: (id: UUID, second: Bool)?
+    private var aiming: UUID?
     private var grabOffset: CGVector = .zero
     private var refreshTimer: Timer?
 
@@ -541,6 +573,27 @@ private final class EditorCanvas: NSView {
                 label(spot.label, at: CGPoint(x: spot.hook.x + 12, y: spot.hook.y - 30))
             }
         }
+        // Christmas Cannons: where each one fires (dashed), and the selected one's aiming dot
+        let cannons = layout.placed.filter { $0.object.kind == Cannon.kind }
+        if !cannons.isEmpty {
+            let geometries = cannons.map { (id: $0.object.id, g: Cannon.geometry($0)) }
+            let mouths = geometries.map { (point: $0.g.mouth, radius: $0.g.catchRadius) }
+            for (id, g) in geometries {
+                let flight = Cannon.flight(from: g.mouth, velocity: g.velocity, bounds: bounds.size, mouths: mouths) { a, b in
+                    layout.surfaces.contains { s in
+                        b.x >= min(s.from.x, s.to.x) && b.x <= max(s.from.x, s.to.x) && a.y >= s.y(at: b.x) && b.y <= s.y(at: b.x)
+                    }
+                }
+                Cannon.drawFlight(ctx, flight.points, into: flight.into.map { mouths[$0].point }, alpha: id == editor.selection ? 1 : 0.6)
+                if id == editor.selection {
+                    let handle = WorldEditor.aimHandle(g)
+                    ctx.setStrokeColor(accent.withAlphaComponent(0.8).cgColor); ctx.setLineWidth(2)
+                    ctx.move(to: g.pivot); ctx.addLine(to: handle); ctx.strokePath()
+                    knot(ctx, at: handle, accent)
+                    if aiming == id { label("Speed \(Int(g.power))", at: CGPoint(x: handle.x + 12, y: handle.y + 8)) }
+                }
+            }
+        }
         // the selection
         if let id = editor.selection, let string = layout.lights.first(where: { $0.object.id == id }) {
             ctx.addPath(Lights.path(string.a, string.b, cord: string.object.cord.map { CGFloat($0) })); ctx.setStrokeColor(accent.withAlphaComponent(0.55).cgColor)
@@ -553,7 +606,9 @@ private final class EditorCanvas: NSView {
             let path = CGPath(roundedRect: r, cornerWidth: 8, cornerHeight: 8, transform: nil)
             ctx.addPath(path); ctx.setStrokeColor(accent.cgColor); ctx.setLineWidth(2); ctx.setLineDash(phase: 0, lengths: [6, 4]); ctx.strokePath()
             ctx.setLineDash(phase: 0, lengths: [])
-            label("Drag to move · scroll to resize · triple-click or Delete to remove", at: CGPoint(x: r.minX, y: r.maxY + 6))
+            label(p.object.kind == Cannon.kind ? "Drag to move · drag the white dot to aim (farther fires harder) · scroll to resize · triple-click to remove"
+                                               : "Drag to move · scroll to resize · triple-click or Delete to remove",
+                  at: CGPoint(x: r.minX, y: p.object.kind == Cannon.kind ? r.minY - 26 : r.maxY + 6))
         }
         // Christmas lights: where the pointer would tie an end, and the string as it will hang
         if stringing, let p = pointer {
@@ -619,6 +674,11 @@ private final class EditorCanvas: NSView {
             if !event.modifierFlags.contains(.shift) { editor.held = nil } // ⇧ keeps placing more of the same
             return
         }
+        // The selected cannon's aiming dot.
+        if let id = editor.selection, let placed = layout?.placed.first(where: { $0.object.id == id && $0.object.kind == Cannon.kind }) {
+            let handle = WorldEditor.aimHandle(Cannon.geometry(placed))
+            if hypot(handle.x - p.x, handle.y - p.y) < 12 { aiming = id; needsDisplay = true; return }
+        }
         // Strings of lights: grab an end of the selected one, or pick one by its wire.
         if let id = editor.selection, let string = layout?.lights.first(where: { $0.object.id == id }) {
             if hypot(string.a.x - p.x, string.a.y - p.y) < 10 { draggingEnd = (id, false); return }
@@ -651,6 +711,11 @@ private final class EditorCanvas: NSView {
     override func mouseDragged(with event: NSEvent) {
         let p = convert(event.locationInWindow, from: nil)
         pointer = p
+        if let id = aiming {
+            editor.aimCannon(id, at: p, on: screen)
+            needsDisplay = true
+            return
+        }
         if let end = draggingEnd {
             editor.moveEnd(end.id, second: end.second, to: p, on: screen)
             needsDisplay = true
@@ -661,7 +726,7 @@ private final class EditorCanvas: NSView {
         needsDisplay = true
     }
 
-    override func mouseUp(with event: NSEvent) { dragging = nil; draggingEnd = nil; needsDisplay = true }
+    override func mouseUp(with event: NSEvent) { dragging = nil; draggingEnd = nil; aiming = nil; needsDisplay = true }
 
     override func scrollWheel(with event: NSEvent) {
         guard let id = editor.selection else { return }
@@ -701,6 +766,7 @@ private struct PaletteView: View {
     @State private var showLayers = false
     @State private var naming = false
     @State private var nameTaken = false
+    @State private var confirmStartOver = false
     @State private var presetName = ""
     private var presets: PresetStore { PresetStore.shared }
     private var openPreset: Preset? { presets.preset(editor.preset).flatMap { $0.theme == editor.theme?.rawValue ? $0 : nil } }
@@ -746,6 +812,17 @@ private struct PaletteView: View {
                 .overlay(PaletteMover()) // on top, so these always move the palette
                 .help("Drag to move the palette anywhere")
                 Spacer(minLength: 8)
+                Button { confirmStartOver = true } label: { Label("Start Over", systemImage: "trash") }
+                    .fixedSize()
+                    .help("Delete everything in this scene and start again with an empty desktop (your presets stay)")
+                    .alert("Start over with an empty scene?", isPresented: $confirmStartOver) {
+                        Button("Delete Scene", role: .destructive) { editor.startOver() }
+                        Button("Cancel", role: .cancel) {}
+                    } message: {
+                        Text(editor.preset != nil
+                             ? "Everything placed here is removed for good. Your preset “\(openPreset?.name ?? "")” stays as it is in Presets."
+                             : "Everything placed here is removed for good and can't be brought back. Scenes saved as presets stay in Presets.")
+                    }
                 Button { showLayers.toggle() } label: { Label("Layers", systemImage: "square.3.layers.3d") }
                     .fixedSize()
                     .help("What's in front of what: your things, the open windows and the background — drag to reorder")
@@ -1070,8 +1147,8 @@ private struct SettingsPopover: View {
             if editor.theme?.weather == .snow { // only Christmas has weather that falls and piles up
                 Text("Weather").font(.headline)
                 Picker("Snow falls", selection: $editor.draft.snowInFront) {
-                    Text("In front of open windows").tag(true)
-                    Text("Behind open windows").tag(false)
+                    Text(OverlayLayer.front.title).tag(true)
+                    Text(OverlayLayer.behind.title).tag(false)
                 }
                 HStack { Text("Intensity").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.intensity, in: 0...1) }
                 HStack { Text("Wind").frame(width: 70, alignment: .leading); Slider(value: $editor.draft.wind, in: -1...1) }

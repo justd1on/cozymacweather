@@ -45,7 +45,7 @@ enum Sound {
         }
         #endif
         var pool = players[effect] ?? []
-        let player = pool.first { !$0.isPlaying } ?? {
+        let player = pool.first { !$0.isPlaying && !$0.isPlayingSoon } ?? {
             let file = effect.file(Int.random(in: 0...9))
         guard pool.count < 4, let url = AppResource.url("Sounds/\(file).m4a"),
                   let p = try? AVAudioPlayer(contentsOf: url) else { return nil }
@@ -55,9 +55,31 @@ enum Sound {
         }()
         players[effect] = pool
         guard let player else { return }
-        player.volume = min(volume, 1) * Float(s.soundVolume)
-        player.currentTime = 0
-        player.play()
+        let level = min(volume, 1) * Float(s.soundVolume)
+        // Started off the main thread: starting a player can take ~10 ms, which would cost the frame it plays in.
+        player.isPlayingSoon = true
+        let box = PlayerBox(player)
+        audio.async {
+            box.player.volume = level
+            box.player.currentTime = 0
+            box.player.play()
+            DispatchQueue.main.async { box.player.isPlayingSoon = false }
+        }
+    }
+
+    private static let audio = DispatchQueue(label: "cozymacweather.sound", qos: .userInteractive)
+
+    /// Loads effects ahead of time, one every few tenths of a second while nothing happens: making a player costs
+    /// tens of milliseconds the first time, which would stall the very frame Santa lands in the snow.
+    static func preload(_ effects: [Effect]) {
+        for (k, effect) in effects.enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25 * Double(k)) {
+                guard players[effect]?.isEmpty ?? true, let url = AppResource.url("Sounds/\(effect.file(0)).m4a"),
+                      let p = try? AVAudioPlayer(contentsOf: url) else { return }
+                p.prepareToPlay()
+                players[effect] = [p]
+            }
+        }
     }
 
     // MARK: Carols
@@ -154,5 +176,22 @@ struct SoundControls: View {
             Image(systemName: "speaker.wave.3.fill").foregroundStyle(.secondary)
         }
         .disabled(!settings.soundEffects && !settings.music)
+    }
+}
+
+
+/// Hands a player to the sound queue (AVAudioPlayer can be started from any thread).
+private final class PlayerBox: @unchecked Sendable {
+    let player: AVAudioPlayer
+    init(_ player: AVAudioPlayer) { self.player = player }
+}
+
+private nonisolated(unsafe) var playingSoonKey: UInt8 = 0
+
+extension AVAudioPlayer {
+    /// Handed to the sound queue but maybe not playing yet: not free for another sound.
+    var isPlayingSoon: Bool {
+        get { (objc_getAssociatedObject(self, &playingSoonKey) as? Bool) ?? false }
+        set { objc_setAssociatedObject(self, &playingSoonKey, newValue, .OBJC_ASSOCIATION_RETAIN_NONATOMIC) }
     }
 }
