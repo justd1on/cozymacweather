@@ -22,9 +22,13 @@ async function list<T extends { created_at?: string }>(path: string, since?: str
   if (!token) throw new Error("POLAR_ACCESS_TOKEN is not set");
   const items: T[] = [];
   for (let page = 1; page <= 40; page++) {
-    const query = new URLSearchParams({ organization_id: ORG, limit: "100", page: String(page), sorting: "-created_at", ...extra });
+    // Newest first only where it's needed (orders, checkouts): not every list can be sorted by created_at.
+    const query = new URLSearchParams({ organization_id: ORG, limit: "100", page: String(page), ...(since ? { sorting: "-created_at" } : {}), ...extra });
     const r = await fetch(`${API}/v1/${path}/?${query}`, { headers: { Authorization: `Bearer ${token}`, "Polar-Version": "2026-10" }, cache: "no-store" });
-    if (!r.ok) throw new Error(`Polar ${path}: HTTP ${r.status} (does the token have ${path}:read?)`);
+    if (!r.ok) {
+      const hint = r.status === 401 || r.status === 403 ? ` (does the token have ${path}:read?)` : `: ${(await r.text()).slice(0, 200)}`;
+      throw new Error(`Polar ${path}: HTTP ${r.status}${hint}`);
+    }
     const body: { items?: T[]; pagination?: { max_page?: number } } = await r.json();
     const got = body.items ?? [];
     items.push(...got);
