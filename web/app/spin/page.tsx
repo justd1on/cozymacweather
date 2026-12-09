@@ -7,9 +7,9 @@ import { PRIZES, slices } from "./prizes";
 import { readSpin } from "./state";
 import "./spin.css";
 
-// The Instagram giveaway wheel. Open only through the secret ManyChat link (/unlock-cmw8492x?round=N), one spin per round.
+// The Cozy Spin Wheel, the Instagram giveaway. Open only through the secret ManyChat link (/unlock-cmw8492x?round=N), one spin per round.
 export const metadata: Metadata = {
-  title: "Spin the Snow Wheel — CozyMacWeather",
+  title: "Cozy Spin Wheel — CozyMacWeather",
   robots: { index: false, follow: false },
 };
 export const dynamic = "force-dynamic";
@@ -54,7 +54,7 @@ function Intro({ unlocked }: { unlocked: boolean }) {
         <span className="display text-lg font-bold">CozyMacWeather</span>
       </Link>
       <h1 className="display fade-up d1 mt-5 text-[12vw] font-extrabold leading-[0.95] sm:text-6xl lg:text-[clamp(2.75rem,4.8vw,4.75rem)]">
-        Spin the<br /><span className="text-[var(--lamp)] drop-shadow-[0_4px_0_var(--ink)]">Snow Wheel</span>
+        Cozy<br /><span className="text-[var(--lamp)] drop-shadow-[0_4px_0_var(--ink)]">Spin Wheel</span>
       </h1>
       <p className="fade-up d2 mt-4 max-w-md text-[15px] leading-relaxed text-[var(--muted)] sm:text-lg">
         {unlocked

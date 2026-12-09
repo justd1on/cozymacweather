@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { cookies } from "next/headers";
+import { after } from "next/server";
 import { isActivePartner } from "../partners/active";
+import { K, count, dayOf } from "../lib/stats";
 
 // The app's "Unlock" buttons and the pricing section land here: on to Polar's checkout.
 // Both checkout links have the 50% first-month discount preset in Polar and send buyers to
@@ -12,6 +14,8 @@ const FAMILY_CHECKOUT = "https://buy.polar.sh/polar_cl_jysNTbfv1eRXec3JONOXj9tGj
 
 export async function GET(request: Request) {
   const params = new URL(request.url).searchParams;
+  const headers = request.headers, d = dayOf();
+  after(() => count(headers, [K.buys(d)], [K.buyers(d)])); // for the dashboard
   const family = params.get("plan") === "family";
   const url = new URL(family ? FAMILY_CHECKOUT : process.env.POLAR_CHECKOUT_URL || CHECKOUT);
   const code = process.env.POLAR_DISCOUNT_CODE;

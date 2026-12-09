@@ -1,5 +1,7 @@
 "use server";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { after } from "next/server";
+import { K, count, dayOf, isTestRound } from "../lib/stats";
 import { PRIZES } from "./prizes";
 import { spinCodes, usedUpCodes } from "./codes";
 import { FORCE, SPUN, cookieOptions, forcedPrize, prizeCookie, prizeToken, readSpin } from "./state";
@@ -30,6 +32,11 @@ export async function spin(): Promise<SpinResult> {
   const jar = await cookies();
   // A test spin from the owner's secret link lands on the prize it names (used once).
   const forced = forcedPrize(jar.get(FORCE)?.value);
+  if (!forced && !isTestRound(state.round)) {
+    // For the dashboard: one more spin, which prize, which round.
+    const h = await headers(), d = dayOf(), round = state.round, prize = PRIZES[pick.index].id;
+    after(() => count(h, [K.spins(d), K.prize(prize), K.round(round)]));
+  }
   if (forced) {
     const index = PRIZES.findIndex((p) => p.id === forced), code = codes.get(forced);
     if (index >= 0 && code) pick = { index, weight: 0, code };

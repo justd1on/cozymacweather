@@ -1,4 +1,5 @@
-import { NextResponse, type NextRequest } from "next/server";
+import { NextResponse, after, type NextRequest } from "next/server";
+import { K, count, dayOf, isTestRound, redis } from "../lib/stats";
 import { FORCE, UNLOCKED, cleanRound, cookieOptions, sameSecret } from "../spin/state";
 import { PRIZES } from "../spin/prizes";
 
@@ -13,6 +14,12 @@ export function GET(request: NextRequest) {
   const key = process.env.SPIN_TEST_KEY, test = request.nextUrl.searchParams.get("test"), prize = request.nextUrl.searchParams.get("prize");
   if (key && key.length >= 16 && test && sameSecret(test, key) && PRIZES.some((p) => p.id === prize)) {
     response.cookies.set(FORCE, `${key}:${prize}`, { ...cookieOptions(1), maxAge: 30 * 60 });
+  }
+  // For the dashboard (test links stay out): who opened the link, and which rounds exist.
+  const forced = response.cookies.get(FORCE);
+  if (!forced && !isTestRound(round)) {
+    const headers = request.headers, d = dayOf();
+    after(async () => { await count(headers, [K.spinUnlock(d)]); await redis([["SADD", K.rounds, round]]); });
   }
   response.headers.set("Cache-Control", "no-store");
   response.headers.set("X-Robots-Tag", "noindex, nofollow");

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Gluten, Figtree } from "next/font/google";
 import "./globals.css";
 import { Analytics } from "@vercel/analytics/next";
+import Track from "./Track";
 
 const display = Gluten({ subsets: ["latin"], variable: "--font-display", weight: ["500", "700", "800"] });
 const body = Figtree({ subsets: ["latin"], variable: "--font-body" });
@@ -17,7 +18,7 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
     <html lang="en">
-      <body className={`${display.variable} ${body.variable}`}>{children}<Analytics /></body>
+      <body className={`${display.variable} ${body.variable}`}>{children}<Analytics /><Track /></body>
     </html>
   );
 }

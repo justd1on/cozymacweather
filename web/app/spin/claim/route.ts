@@ -1,5 +1,7 @@
 import { redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { after } from "next/server";
+import { K, count, dayOf, isTestRound } from "../../lib/stats";
 import { PRIZES } from "../prizes";
 import { readSpin } from "../state";
 import { discountId, spinCodes } from "../codes";
@@ -46,6 +48,7 @@ export async function GET() {
   const code = spinCodes().get(prize.id);
   if (!code) redirect("/spin");
 
+  if (!isTestRound(state.round)) { const h = await headers(), d = dayOf(); after(() => count(h, [], [K.spinClaims(d)])); }
   const metadata: Record<string, string> = { source: "spin", round: state.round ?? "", prize: prize.id };
   // A partner's visitor still earns the partner their share.
   const ref = (await cookies()).get("cmw_ref")?.value;

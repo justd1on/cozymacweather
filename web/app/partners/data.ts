@@ -19,11 +19,6 @@ export const SITE = "https://www.cozymacweather.com";
 export const usd = (cents: number) => `${cents < 0 ? "−" : ""}$${(Math.abs(cents) / 100).toFixed(2)}`;
 export const share = (cents: number) => Math.round(cents * SHARE);
 
-export function isAdmin(key: string | undefined) {
-  const secret = process.env.PARTNERS_KEY;
-  return !!secret && !!key && key.length === secret.length && timingSafeEqual(Buffer.from(key), Buffer.from(secret));
-}
-
 /** The secret in a partner's own page link: tied to their ref, so they can't open anyone else's. */
 export function partnerToken(ref: string) {
   return createHmac("sha256", process.env.PARTNERS_KEY || "unset").update(`partner:${ref}`).digest("hex").slice(0, 20);
